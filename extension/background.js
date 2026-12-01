@@ -55,6 +55,42 @@ async function handle(msg, sender) {
     }
     case 'backend':
       return callBackend(msg);
+    case 'lookahead:start':
+      return startLookahead(msg, sender);
+    case 'lookahead:job': {
+      const job = sender.tab && lookahead.jobs.get(sender.tab.id);
+      return { job: job ? { flight: job.flight, site: job.site, memo: job.memo, reachedStep: job.reachedStep } : null };
+    }
+    case 'lookahead:progress': {
+      const job = sender.tab && lookahead.jobs.get(sender.tab.id);
+      if (job) {
+        job.reachedStep = String(msg.step || job.reachedStep).slice(0, 40);
+        if (msg.memo && typeof msg.memo === 'object') job.memo = msg.memo;
+      }
+      return { ok: !!job };
+    }
+    case 'lookahead:alive':
+      return { ok: !!(sender.tab && lookahead.jobs.has(sender.tab.id)) };
+    case 'lookahead:same-tab': {
+      if (!sender.tab || !lookahead.jobs.has(sender.tab.id)) return { error: 'not a look-ahead tab' };
+      // In the page's own world: window.open(url) loads url in this tab instead of a new one.
+      await chrome.scripting.executeScript({
+        target: { tabId: sender.tab.id },
+        world: 'MAIN',
+        func: () => {
+          window.open = function (url) {
+            if (url) location.assign(String(url));
+            return null;
+          };
+        }
+      });
+      return { ok: true };
+    }
+    case 'lookahead:done': {
+      const job = sender.tab && lookahead.jobs.get(sender.tab.id);
+      if (job) job.finish(msg);
+      return { ok: !!job };
+    }
     case 'capture': {
       // Needs activeTab: works once the user has clicked the extension icon on this tab.
       try {
@@ -68,6 +104,159 @@ async function handle(msg, sender) {
       return { error: 'unknown message' };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Look-ahead: walk up to 3 flights, one at a time, to the page before payment
+// ---------------------------------------------------------------------------
+//
+// Each flight gets its own inactive tab that loads the search, runs the site's adapter
+// (lookahead/core.js) and is closed again. Only one tab works at a time. If the site shows a CAPTCHA,
+// OTP, login wall or "unusual activity" page, that tab is brought to the front for the user and the
+// rest of the run stops. Results go back to the tab that asked; price lines (never passenger details)
+// go to the backend.
+
+const LOOKAHEAD_MAX = 3;
+const LOOKAHEAD_TIMEOUT = 90000;
+const LOOKAHEAD_GAP = 1500; // pause between flights, to go easy on the site
+const lookahead = { run: null, jobs: new Map() }; // jobs: look-ahead tabId → job
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const samePage = (a, b) => {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.origin === y.origin && x.pathname === y.pathname;
+  } catch (e) {
+    return false;
+  }
+};
+
+async function startLookahead(msg, sender) {
+  if (!sender.tab || !/^https?:/.test(msg.searchUrl || '')) return { error: 'bad request' };
+  if (lookahead.run) cancelLookahead(lookahead.run, 'a newer look-ahead started.');
+  const run = {
+    requesterTabId: sender.tab.id,
+    windowId: sender.tab.windowId,
+    index: sender.tab.index,
+    searchUrl: msg.searchUrl,
+    cancelled: false,
+    cancel: null
+  };
+  lookahead.run = run;
+  const flights = (msg.flights || []).slice(0, LOOKAHEAD_MAX);
+  runLookahead(run, msg, flights).finally(() => {
+    if (lookahead.run === run) lookahead.run = null;
+  });
+  return { ok: true, flights: flights.length };
+}
+
+function cancelLookahead(run, reason) {
+  run.cancelled = true;
+  run.reason = reason;
+  if (run.cancel) run.cancel(reason);
+}
+
+async function runLookahead(run, msg, flights) {
+  const results = [];
+  for (let i = 0; i < flights.length; i++) {
+    const flight = flights[i];
+    let result;
+    if (run.cancelled) result = { status: 'failed', reason: 'Not tried: ' + (run.reason || 'look-ahead cancelled.'), reachedStep: '', total: null, lines: [] };
+    else result = await lookOne(run, msg, flight);
+    results.push({ flightId: flight.id, status: result.status, total: result.total, reachedStep: result.reachedStep, reason: result.reason });
+    await tell(run, Object.assign({ type: 'lookahead:result', searchUrl: run.searchUrl, flightId: flight.id }, result));
+    if (result.status === 'ok') {
+      // Anonymised: the site, the advertised fare and the price lines. No passenger details.
+      callBackend({
+        path: '/lookahead-result',
+        body: { site: msg.site, advertised: flight.advertised, total: result.total, lines: result.lines }
+      }).catch(() => {});
+    }
+    if (result.status === 'needs_user') {
+      // The site wants a person: don't keep knocking.
+      run.cancelled = true;
+      run.reason = 'the site asked for you in the open tab.';
+    }
+    if (i < flights.length - 1 && !run.cancelled) await sleep(LOOKAHEAD_GAP);
+  }
+  // For debugging and the popup: the last run's outcome, without any personal data.
+  await chrome.storage.session.set({ 'lookahead:last': { at: Date.now(), site: msg.site, results } });
+}
+
+function tell(run, message) {
+  return chrome.tabs.sendMessage(run.requesterTabId, message).catch(() => {});
+}
+
+function cleanResult(r) {
+  const num = (n) => (typeof n === 'number' && isFinite(n) ? n : null);
+  const status = ['ok', 'needs_user', 'failed'].includes(r.status) ? r.status : 'failed';
+  return {
+    status,
+    total: num(r.total),
+    lines: (Array.isArray(r.lines) ? r.lines : []).slice(0, 30).map((l) => ({
+      label: String(l.label || '').slice(0, 60),
+      amount: num(l.amount),
+      preselected: !!l.preselected
+    })),
+    reachedStep: String(r.reachedStep || '').slice(0, 40),
+    reason: String(r.reason || '').slice(0, 200)
+  };
+}
+
+function lookOne(run, msg, flight) {
+  return new Promise((resolve) => {
+    const job = { flight, site: msg.site, memo: {}, reachedStep: 'Search', finish: null };
+    let tabId = null;
+    let settled = false;
+    let timer = null;
+
+    const finish = async (raw) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      run.cancel = null;
+      if (tabId != null) lookahead.jobs.delete(tabId);
+      const result = cleanResult(Object.assign({ reachedStep: job.reachedStep }, raw));
+      if (tabId != null) {
+        if (result.status === 'needs_user') {
+          // Hand the tab to the user, exactly as the site left it.
+          await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+          await chrome.windows.update(run.windowId, { focused: true }).catch(() => {});
+        } else {
+          await chrome.tabs.remove(tabId).catch(() => {});
+        }
+      }
+      resolve(result);
+    };
+    job.finish = finish;
+    run.cancel = (reason) => finish({ status: 'failed', reason });
+
+    chrome.tabs.create({ url: msg.searchUrl, active: false, windowId: run.windowId, index: run.index + 1 }).then((tab) => {
+      tabId = tab.id;
+      if (settled) {
+        chrome.tabs.remove(tabId).catch(() => {});
+        return;
+      }
+      lookahead.jobs.set(tabId, job);
+      timer = setTimeout(() => finish({ status: 'failed', reason: 'Timed out after 90 s.' }), LOOKAHEAD_TIMEOUT);
+    }, (e) => finish({ status: 'failed', reason: 'Could not open a tab: ' + String((e && e.message) || e) }));
+  });
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  const job = lookahead.jobs.get(tabId);
+  if (job) job.finish({ status: 'failed', reason: 'The look-ahead tab was closed.' });
+  const run = lookahead.run;
+  if (run && run.requesterTabId === tabId) cancelLookahead(run, 'the results page was closed.');
+});
+
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  const run = lookahead.run;
+  // The user left the results page (for example picked a flight): stop, so we never race their booking.
+  if (run && run.requesterTabId === tabId && info.url && !samePage(info.url, run.searchUrl)) {
+    cancelLookahead(run, 'you left the results page.');
+  }
+});
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   handle(msg, sender).then(sendResponse, (e) => sendResponse({ error: String(e) }));
