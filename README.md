@@ -237,9 +237,11 @@ Automatic content-script matches in [`extension/manifest.json`](extension/manife
 - `https://*.yatra.com/*`
 - `https://flight.yatra.com/*`
 - `https://hack-abhinav.github.io/dark-pattern-buster/demo-site/*`
+- `https://payments.makemytrip.com/*`
 - `https://secure.yatra.com/*`
+- `https://www.makemytrip.com/flight/*`
 
-Site-specific adapters are in [`extension/lookahead/adapters/flycheapo.js`](extension/lookahead/adapters/flycheapo.js), [`extension/lookahead/adapters/yatra.js`](extension/lookahead/adapters/yatra.js).
+Site-specific adapters are in [`extension/lookahead/adapters/flycheapo.js`](extension/lookahead/adapters/flycheapo.js), [`extension/lookahead/adapters/makemytrip.js`](extension/lookahead/adapters/makemytrip.js), [`extension/lookahead/adapters/yatra.js`](extension/lookahead/adapters/yatra.js).
 <!-- whack:readme:end:sites -->
 
 <!-- whack:readme:start:permissions -->
@@ -251,7 +253,7 @@ Declared in [`extension/manifest.json`](extension/manifest.json):
 - `activeTab` — Temporary access to the current tab when the user invokes the extension
 - `scripting` — Injects packaged scripts into pages the extension may access
 
-Host access declared in [`extension/manifest.json`](extension/manifest.json): `http://127.0.0.1/*`, `http://localhost/*`, `https://*.execute-api.amazonaws.com/*`, `https://flight.yatra.com/*`, `https://secure.yatra.com/*`.
+Host access declared in [`extension/manifest.json`](extension/manifest.json): `http://127.0.0.1/*`, `http://localhost/*`, `https://*.execute-api.amazonaws.com/*`, `https://flight.yatra.com/*`, `https://payments.makemytrip.com/*`, `https://secure.yatra.com/*`, `https://www.makemytrip.com/*`.
 <!-- whack:readme:end:permissions -->
 
 <!-- whack:readme:start:models -->
