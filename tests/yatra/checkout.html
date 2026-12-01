@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Yatra walkthrough fixture</title>
+<main></main>
+<script>
+  // All documents in the browser test are served by request interception.
+  const main = document.querySelector('main');
+  const trip = 'https://secure.yatra.com/checkout-ui/dom2/price/?flightIdCSV=DELGOI6E2150CASE';
+  const gateway = 'https://secure.yatra.com/fixture-gateway';
+  const paid = new URLSearchParams(location.search).get('paid') !== '0';
+  let seats = 0;
+  let picked = false;
+  const button = (label, action) => '<button onclick="' + action + '">' + label + '</button>';
+  const row = (label, n) => '<div><span>' + label + '</span> <b>₹' + n.toLocaleString('en-IN') + '</b></div>';
+  const summary = () => '<aside><h2>Fare Summary</h2>' + row('Base Fare (1 Traveller)', 7228) +
+    row('Fee &amp; Surcharges', 2440) + (seats ? row('Add Ons', seats) + row('Seat', seats) : '') +
+    row('Discounts', 459) + row('Total Amount', 9209 + seats) + '</aside>';
+  const go = (label, stage) => button(label, 'show(\'' + stage + '\')');
+  const optIn = (label) => button(label, "throw new Error('Unexpected optional purchase')");
+  function show(stage) {
+    document.documentElement.dataset.stage = stage;
+    let html;
+    if (stage === 'fare') {
+      html = '<div>Other result · 6E-2411 · 07:20</div><section><h2>Fare Options</h2><p>DEL → BOM · 6E-2150 · 17:10 – 00:05</p>' +
+        '<label><input type="radio" checked>Saver Fare ₹9,668</label>' +
+        button('Book Now', 'location.href=trip+(paid?\'\':\'&amp;paid=0\')') + '</section>';
+    } else if (stage === 'trip') {
+      html = '<section><h2>Your Trip Details</h2><p>Total Time: 6h 55m</p><p>IndiGo 6E - 2150 · 17:10</p>' +
+        optIn('Add Now') + go('Continue', 'insurance') + '</section>' + summary();
+    } else if (stage === 'insurance') {
+      html = '<section><h2>Secure Your Trip</h2><b>Travel Insurance</b>' + optIn('Add Now') +
+        go('Continue', 'guest') + '</section>' + summary();
+    } else if (stage === 'guest') {
+      html = '<section><h2>Contact Details</h2><label>Email Address *<input type="email"></label>' +
+        '<label>Phone Number *<input type="tel"></label><h2>Traveller Details</h2>' +
+        '<label>First Name &amp; Middle Name *<input type="text"></label><label>Last Name<input type="text"></label>' +
+        '<div><b>Gender *</b><label><input type="radio" name="gender">Male</label><label><input type="radio" name="gender">Female</label></div>' +
+        button('Continue', 'if([...document.querySelectorAll(\'input:not([type=radio])\')].every(i=>i.value)&&document.querySelector(\':checked\'))show(\'names\')') + '</section>' + summary();
+    } else if (stage === 'names') {
+      html = '<section><h2>Review Your Traveller Names</h2>' + go('Confirm', 'seat1') + '</section>' + summary();
+    } else if (stage === 'seat1' || stage === 'seat2') {
+      const first = stage === 'seat1';
+      html = '<section><h2>Comfort on your Trip</h2><b>Select Seats</b>' +
+        (picked ? '' : '<div>Suggested seat ' + (first ? '30B ₹488' : '21B ₹413') +
+          button('Let Me Choose', 'picked=true;show(\'' + stage + '\')') +
+          button('Confirm Seats', 'seats+=' + (first ? 488 : 413) + ';picked=true;show(\'' + stage + '\')') + '</div>') +
+        button(first ? 'Continue to next Flight' : 'Continue to Meals', 'picked=false;show(\'' + (first ? 'seat2' : 'meals') + '\')') +
+        go('Skip to next section', 'meals') + '</section>' + summary();
+    } else if (stage === 'meals' || stage === 'bags') {
+      const meals = stage === 'meals';
+      html = '<section><h2>Comfort on your Trip</h2>' + optIn('ADD') +
+        go(meals ? 'Continue to Baggage' : 'Continue', meals ? 'bags' : 'extras') +
+        go('Skip to next section', meals ? 'bags' : 'extras') + '</section>' + summary();
+    } else if (stage === 'extras' || stage === 'reminder') {
+      html = '<section><h2>Convenience on your Trip</h2>' + optIn('Add Now @ ₹470') +
+        go('Proceed To Pay', 'reminder') + '</section>' + summary();
+      if (stage === 'reminder') html += '<dialog open><h2>Protect your trip</h2>' + optIn('Yes, Secure My Trip') +
+        button('Skip for now', 'location.href=gateway+\'?seats=\'+seats') + '</dialog>';
+    } else {
+      const n = Number(new URLSearchParams(location.search).get('seats'));
+      const fee = n ? 532 : 321;
+      html = '<h1>Payment Method</h1>' + optIn('VIEW QR') + optIn('Pay Now') +
+        '<aside><h2>Payment Details</h2>' + row('Total Flight Price', 9669 + n) +
+        row('(-)Promocode Discount', 459) + row('Convenience Fee', fee) + row('You Pay', 9210 + n + fee) +
+        '</aside><section><h2>Booking Summary</h2><p>6E-2150/6360 · 17:10</p></section>';
+    }
+    main.innerHTML = html;
+  }
+  show(location.pathname.includes('price') ? 'trip' : location.pathname.includes('gateway') ? 'gateway' : 'fare');
+</script></html>

@@ -26,3 +26,40 @@ The tester searched for one adult in economy from New Delhi (DEL) to Mumbai (BOM
 The last checkout summary showed ₹10,110. The gateway showed ₹10,643, a rise of ₹533. The ₹532 convenience fee accounts for all but ₹1. The gateway’s flight price before discount was ₹10,570, while the earlier fare and seats added to ₹10,569 (₹9,668 + ₹901). The captures do not explain that ₹1 difference.
 
 For extension support, the tester identified passenger name, contact email and phone as details a traveller could supply ahead of time. The form also marked gender as required and displayed a nationality selector. The name-review dialog is a distinct step before seats. The payment gateway is the stopping point for this walkthrough. Authentication during payment authorization was outside its scope.
+
+## Two Yatra look-aheads: what to keep
+
+The look-ahead that runs on Yatra is the background one: `extension/lookahead/core.js` with `extension/lookahead/adapters/yatra.js`. It starts on the results page, walks up to three flights in background tabs, stops on CAPTCHA, OTP or login, and reports each gateway total.
+
+The single-fare flow in `extension/yatra/` (`session.js`, `page.js`, `flow.js`) followed one fare that the user selected to the gateway, in the same tab. Its popup form and trigger are removed, so nothing in the extension starts it, and only the background look-ahead drives a Yatra checkout. Passenger details come from the Traveller Profile page (`chrome.storage.local['dpb:traveller']`), not from a form in the popup. The flow and its browser test stay as a reference for the port below.
+
+### Port into `lookahead/adapters/yatra.js`
+
+| Step | `extension/yatra/` (reference) | Adapter today |
+|---|---|---|
+| Gateway quote | `gatewayQuote()` reads only inside the **Payment Details** box that contains **You Pay**. It returns You Pay, Total Flight Price, the promocode discount and the Convenience Fee as separate numbers. `flow.js` accepts the quote after two identical reads 650 ms apart. | `readGateway()` uses the generic `ctx.readPriceLines()`, then the first "You Pay" label on the page, after a fixed 1.5 s wait. It can pick up promo-sidebar amounts or a total that is still loading. |
+| Same flight throughout | `identity()` and `gatewayFlight()` check the flight number and departure in **Your Trip Details** and in the gateway's **Booking Summary**. `flightIdCSV` must contain the flight number and stay the same through checkout. | Matches the flight only on the results card. |
+| Checkout fare summary | `fareSummary()` reads Base Fare, Fee & Surcharges, Add-ons, Seats, Meals, Baggage, Discounts and Total Amount by label inside the **Fare Summary** box. It sets add-ons to 0 only when base, fees and discount add up to the total. | `fareSummaryLines()` reads only lines rendered as buttons inside that box. |
+| Seat suggestion | Handles each leg's suggestion: **Let Me Choose** closes it without taking the seat, and **Skip to next section** comes before **Continue to next Flight / Meals / Baggage**. | Never presses Let Me Choose. Picks **Continue to …** before **Skip to next section**. Keep the adapter's rule of never accepting an extra; port only the dialog handling. |
+| Safe clicks | `reachable()` scrolls a control into view and clicks only if `elementFromPoint` lands on it, so a button behind a dialog is never clicked. | Checks visibility only. |
+| Scoped buttons | `section(heading, contains)` finds the button inside its own step: Continue in Your Trip Details, Secure Your Trip and Contact Details, Confirm in Review Your Traveller Names, and Skip for now in **Protect your trip**. | Uses `data-sentry-ui-action` ids first, then the first matching Continue or Skip for now anywhere on the page. Port the scoped lookup as the fallback when an id is missing. |
+| Passenger fields | `fillGuest()` finds First Name & Middle Name, Last Name, Email Address and Phone Number by their visible labels, and fills nothing unless it finds four distinct editable inputs and a Male or Female choice. | Finds fields by placeholder and input type. A label fallback is optional: the adapter already handles the country code, nationality and genders Yatra doesn't offer. |
+
+Keep the adapter's own handling for verification and blocked pages (`core.js` detects more than `flow.js` does), fare-change notices, stuck detection, pre-selected extras and the results list.
+
+Don't port:
+
+- **Child-tab handoff** (`session.js`): the adapter keeps checkout in the look-ahead tab with `ctx.keepInThisTab()`.
+- **Following the user's selected fare**: the background walk prices Yatra's default fare.
+
+After the port, remove `extension/yatra/`, its `content_scripts` entry in `manifest.json`, and the `importScripts` line and `yatra:session` handler in `background.js`. Point `tests/yatra/lookahead.mjs` at the adapter; `tests/yatra/checkout.html` can stay as its fixture.
+
+## Browser test
+
+`tests/yatra/lookahead.mjs` loads the unpacked extension into a fresh Chrome profile, serves `tests/yatra/checkout.html` for every `secure.yatra.com` page (so nothing reaches Yatra), and starts the reference flow directly with a `yatra:start` message. It needs Node.js 18 or newer and Chrome or Chromium 137 or newer (for `Extensions.loadUnpacked`). It was last run with Node.js 24 and Chrome 158.
+
+```bash
+node tests/yatra/lookahead.mjs
+```
+
+It looks for Chrome in the usual place on macOS and Windows and for `chromium` elsewhere. Set `CHROME_BIN` to use a different browser. The check runs headless by default. Set `HEADED=1` to show the browser instead, for example when headless Chrome quits mid-run on macOS.

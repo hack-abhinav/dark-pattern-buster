@@ -8,6 +8,8 @@
  */
 'use strict';
 
+importScripts('yatra/session.js');
+
 const DEFAULT_BACKEND = 'http://localhost:8000';
 
 async function backendUrl() {
@@ -42,6 +44,7 @@ async function callBackend(msg) {
 }
 
 async function handle(msg, sender) {
+  if (msg && msg.type === 'yatra:session') return yatraSession(msg, sender);
   switch (msg && msg.type) {
     case 'store:get': {
       const area = msg.area === 'session' ? chrome.storage.session : chrome.storage.local;

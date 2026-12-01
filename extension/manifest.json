@@ -29,6 +29,11 @@
   ],
   "content_scripts": [
     {
+      "matches": ["https://*.yatra.com/*"],
+      "js": ["yatra/page.js", "yatra/flow.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": [
         "http://localhost/demo-site/*",
         "http://127.0.0.1/demo-site/*",
