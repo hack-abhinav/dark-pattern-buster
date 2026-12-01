@@ -15,10 +15,36 @@
   const A = (DPB.ai = {});
 
   const pending = new Map();
+  const MAX_AUTOMATIC = 6;
+  const MAX_REVIEWS = 2;
+  const failed = new Map();
   A.engine = null; // 'claude-api' | 'bedrock' | 'local-fallback' | 'offline'
 
   function cacheKey(need) {
-    return need.kind + ':' + U.hash(need.text);
+    return JSON.stringify([need.kind, need.text, need.element_type, need.step]);
+  }
+
+  function request(need, budget, limit) {
+    const session = DPB.state.session;
+    const body = { ...need, step: DPB.state.snapshot.step };
+    const key = cacheKey(body);
+    if (session.aiCache[key]) return Promise.resolve(session.aiCache[key]);
+    if (pending.has(key)) return pending.get(key);
+    const text = need.text;
+    if (text.length > 400 || /[^\s@]+@[^\s@]+\.[^\s@]+|\d(?:[\s().-]*\d){7,}|\b(?:pnr|otp|cvv|passport|aadhaar|booking ref(?:erence)?)\b/i.test(text)) {
+      return Promise.resolve({ error: 'private' });
+    }
+    session[budget] = session[budget] || 0;
+    if (session[budget] >= limit) return Promise.resolve({ error: 'budget' });
+    session[budget]++;
+    DPB.ledger.save();
+    const work = P.backend('/analyse', { body, timeout: 9000 }).then((res) => {
+      const verdict = res && res.data ? res.data : { error: 'unavailable' };
+      if (!verdict.error && !verdict.fallback_reason) session.aiCache[key] = verdict;
+      return verdict;
+    }).catch(() => ({ error: 'unavailable' })).finally(() => pending.delete(key));
+    pending.set(key, work);
+    return work;
   }
 
   // Turn a candidate finding into a real one using the AI verdict, or drop it.
@@ -28,8 +54,8 @@
         status: 'unchecked',
         confidence: 'medium',
         source: 'rule',
-        fix: f.pattern === 'confirm_shaming' ? f.fix : null,
-        explain: f.explain + " The AI check couldn't run, so this stays a possible trick."
+        fix: null,
+        explain: f.explain + " The AI wording check is unavailable."
       });
     }
     if (verdict.pattern !== f.pattern || verdict.confidence === 'low') return null;
@@ -44,39 +70,50 @@
       const optOutChecked = verdict.checked_means === 'opt_out';
       const el = f.el;
       const optedIn = el.checked ? verdict.checked_means === 'opt_in' : verdict.checked_means === 'opt_out';
-      out.title = optedIn ? 'Confusing checkbox: right now it signs you up for offers' : 'Confusing checkbox (set to no offers)';
-      out.fix = verdict.checked_means === 'opt_in' || verdict.checked_means === 'opt_out'
+      out.title = !verdict.checked_means ? 'Confusing checkbox: review the wording'
+        : optedIn ? 'Confusing checkbox: right now it signs you up for offers' : 'Confusing checkbox (set to no offers)';
+      out.fix = verdict.confidence === 'high' && ['opt_in', 'opt_out'].includes(verdict.checked_means)
         ? { kind: 'setCheckbox', el, checked: optOutChecked, chip: 'Send me offers: No', label: 'Rewrite it and set it to "No offers"' }
         : null;
     }
     return out;
   }
 
-  // Failed checks are only remembered for this page load, so a reload tries the backend again.
-  const failed = new Map();
-
   A.resolve = function (findings, onUpdate) {
     const s = DPB.state.session;
     return findings.map((f) => {
       if (!f.needsAI) return f;
-      const key = cacheKey(f.needsAI);
+      const key = cacheKey({ ...f.needsAI, step: DPB.state.snapshot.step });
       const cached = s.aiCache[key] || failed.get(key);
       if (cached) {
         A.engine = cached.error ? 'offline' : cached.engine;
         return apply(f, cached);
       }
       if (!pending.has(key)) {
-        const body = Object.assign({ step: DPB.state.snapshot ? DPB.state.snapshot.step : null, site: location.host }, f.needsAI);
-        pending.set(key, P.backend('/analyse', { body, timeout: 9000 }).then((res) => {
-          const verdict = res && res.data ? res.data : { error: (res && res.error) || 'no answer' };
-          if (verdict.error) failed.set(key, verdict);
-          else s.aiCache[key] = verdict;
+        request(f.needsAI, 'automaticChecks', MAX_AUTOMATIC).then((verdict) => {
+          if (verdict.error || verdict.fallback_reason) failed.set(key, verdict);
           DPB.ledger.save();
-          pending.delete(key);
           onUpdate();
-        }));
+        });
       }
       return f; // still "checking"
     }).filter(Boolean);
   };
+
+  A.reviewOptions = function (snap) {
+    if (!snap.summary || snap.step === 'Done') return [];
+    const options = [
+      ...snap.choices.filter((c) => c.kind === 'checkbox').map((c) => ({ text: c.text, element_type: 'checkbox' })),
+      ...snap.controls.filter((c) => !c.inPayment && !U.isSensitive(c.el))
+        .map((c) => ({ text: c.text, element_type: c.el.tagName.toLowerCase() }))
+    ];
+    const seen = new Set();
+    return options.filter(({ text }) => {
+      if (!text || text.length < 5 || text.length > 140 || seen.has(text)) return false;
+      seen.add(text);
+      return true;
+    }).slice(0, 24);
+  };
+
+  A.review = (choice) => request({ ...choice, kind: 'wording_review' }, 'manualChecks', MAX_REVIEWS);
 })();

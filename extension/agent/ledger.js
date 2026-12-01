@@ -18,6 +18,68 @@
   const touched = new WeakSet(); // inputs the user really clicked (event.isTrusted)
   const storeKey = () => 'checkout:' + location.host;
   let session = null;
+  const quoteKey = 'dpb:price-check';
+  let pendingQuote = null;
+  let quoteState = null;
+
+  function saveQuote() {
+    if (P.isExtension) {
+      P.send({ type: 'price:set', quote: quoteState });
+      return;
+    }
+    try { sessionStorage.setItem(quoteKey, JSON.stringify(quoteState)); } catch (_) { /* Only this page can retain it. */ }
+  }
+
+  function resetQuote() {
+    pendingQuote = null;
+    if (quoteState) {
+      quoteState = null;
+      saveQuote();
+    }
+  }
+
+  // Compare stable snapshots in the same browser tab using integer paise.
+  L.observePrice = function (snap, rescan) {
+    if (snap.step === 'Done' || (!snap.summary && snap.step === 'Search')) resetQuote();
+    if (!snap.summary || snap.step === 'Done' || !Number.isFinite(snap.total)) {
+      pendingQuote = null;
+      return null;
+    }
+    const lines = snap.summary.lines;
+    if (!lines.length || lines.some((line) => !line.key || !Number.isFinite(line.amount)) ||
+        new Set(lines.map((line) => line.key)).size !== lines.length) {
+      pendingQuote = null;
+      return null;
+    }
+    const total = Math.round(snap.total * 100);
+    const listed = lines.reduce((sum, line) => sum + Math.round(line.amount * 100), 0);
+    const now = Date.now();
+    const previous = quoteState && now - quoteState.at < SESSION_TTL ? quoteState : null;
+    const same = (quote) => quote && quote.total === total && quote.listed === listed;
+    if (same(previous)) {
+      pendingQuote = null;
+      return previous.alert;
+    }
+    if (!same(pendingQuote)) {
+      pendingQuote = { total, listed, at: now };
+      rescan();
+      return null;
+    }
+    if (now - pendingQuote.at < 600) {
+      rescan();
+      return null;
+    }
+    const residual = Math.max(0, total - listed);
+    const unexplained = previous && Math.min(total - previous.total, residual - Math.max(0, previous.total - previous.listed));
+    const alert = unexplained > 100
+      ? { before: previous.total / 100, after: total / 100, unexplained: unexplained / 100 }
+      : previous && previous.alert && residual >= Math.round(previous.alert.unexplained * 100)
+        ? previous.alert : null;
+    quoteState = { host: location.host, total, listed, at: now, alert };
+    pendingQuote = null;
+    saveQuote();
+    return alert;
+  };
 
   function fresh() {
     return {
@@ -42,6 +104,12 @@
   }
 
   L.init = async function () {
+    if (P.isExtension) {
+      const { quote } = await P.send({ type: 'price:get' });
+      quoteState = quote && quote.host === location.host ? quote : null;
+    } else {
+      try { quoteState = JSON.parse(sessionStorage.getItem(quoteKey)); } catch (_) { quoteState = null; }
+    }
     const stored = await P.get('session', storeKey());
     const step = DPB.snapshot.step();
     const live = stored && Date.now() - stored.updatedAt < SESSION_TTL;
@@ -120,6 +188,9 @@
     session.advertised = { amount: card.advertised, text: card.text, at: Date.now() };
     session.disclosed = card.fees;
     session.items = {};
+    session.automaticChecks = 0;
+    session.manualChecks = 0;
+    resetQuote();
     persist();
   }
 

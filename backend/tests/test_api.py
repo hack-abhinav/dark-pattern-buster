@@ -251,7 +251,16 @@ def test_wording_samples_local_fallback(kind, text, element_type, expected_patte
         assert r["checked_means"] == expected_checked
 
 
-def test_claude_api_engine_uses_opus_5_5(monkeypatch):
+@pytest.fixture
+def cloud_wording(monkeypatch):
+    monkeypatch.setenv("DPB_AI", "claude")
+    monkeypatch.setattr(analysis, "_cooldown_until", 0)
+    monkeypatch.setattr(analysis, "_answers", analysis.OrderedDict())
+    monkeypatch.setattr(analysis, "_recent", analysis.deque())
+    monkeypatch.setattr(analysis, "_active", set())
+
+
+def test_claude_api_engine_uses_opus_5_5(monkeypatch, cloud_wording):
     calls = []
 
     class FakeClaude:
@@ -264,11 +273,10 @@ def test_claude_api_engine_uses_opus_5_5(monkeypatch):
                     "confidence": "high",
                     "explanation": "This decline button tries to guilt you into buying.",
                     "checked_means": None,
+                    "evidence": "prefer paying more",
                 })
                 return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=reply)])
 
-    analysis.analyse.cache_clear()
-    monkeypatch.setenv("DPB_AI", "claude")
     monkeypatch.setattr(analysis, "_claude_client", lambda: FakeClaude())
 
     assert client.get("/health").json()["ai"] == "claude-api"
@@ -276,4 +284,73 @@ def test_claude_api_engine_uses_opus_5_5(monkeypatch):
     assert r["engine"] == "claude-api"
     assert r["pattern"] == "confirm_shaming"
     assert calls[0]["model"] == "claude-opus-5-5"
-    analysis.analyse.cache_clear()
+    assert r["evidence"] == "prefer paying more"
+    assert "untrusted" in calls[0]["system"]
+    assert calls[0]["output_config"] == {"effort": "low"}
+    assert analyse("confirm_shaming", "No, I prefer paying more than everyone else") == r
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("text", ["Email demo@example.com", "Booking reference AB1239", "Call 9876543210",
+                                  "Card 4111 1111 1111 1111"])
+def test_wording_review_rejects_sensitive_input(text):
+    assert client.post("/analyse", json={"kind": "wording_review", "text": text}).status_code == 400
+
+
+def test_review_abstains_in_local_mode():
+    result = analyse("wording_review", "Responsible travellers protect their family")
+    assert result["pattern"] == "insufficient_evidence"
+    assert result["fallback_reason"] == "local_mode"
+
+
+@pytest.mark.parametrize("quote, pattern, expected", [
+    ("responsible travellers", "confirm_shaming", "confirm_shaming"),
+    ("words the page never used", "confirm_shaming", "insufficient_evidence"),
+    ("responsible travellers", "drip_pricing", "insufficient_evidence"),
+])
+def test_wording_review_needs_a_supported_label_and_exact_quote(monkeypatch, cloud_wording, quote, pattern, expected):
+    def create(**kwargs):
+        reply = json.dumps({"pattern": pattern, "confidence": "high", "explanation": "This wording pressures the shopper.",
+                            "evidence": quote, "checked_means": "opt_in"})
+        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=reply)])
+
+    monkeypatch.setattr(analysis, "_claude_client", lambda: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    result = analyse("wording_review", "Go without cover, unlike responsible travellers.")
+    assert result["pattern"] == expected
+    assert result["checked_means"] is None
+
+
+def test_provider_backoff_respects_retry_after_and_does_not_cache_fallback(monkeypatch, cloud_wording):
+    class RateLimited(Exception):
+        status_code = 429
+        response = SimpleNamespace(headers={"retry-after": "17"})
+
+    tick = [100.0]
+    calls = []
+    monkeypatch.setattr(analysis, "time", SimpleNamespace(monotonic=lambda: tick[0]))
+    monkeypatch.setattr(analysis, "_claude_client", lambda: object())
+
+    def check(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise RateLimited
+        return {"pattern": "none", "confidence": "high", "explanation": "Neutral wording.", "engine": "claude-api"}
+
+    monkeypatch.setattr(analysis, "_claude_analyse", check)
+    assert analyse("wording_review", "Continue without cover")["fallback_reason"] == "rate_limited"
+    tick[0] = 116
+    assert analyse("wording_review", "Go on without cover")["fallback_reason"] == "rate_limited"
+    assert len(calls) == 1
+    tick[0] = 117
+    assert analyse("wording_review", "Continue without cover")["engine"] == "claude-api"
+    assert len(calls) == 2
+
+
+def test_busy_and_minute_budget_return_local_result(monkeypatch, cloud_wording):
+    monkeypatch.setattr(analysis, "_claude_client", lambda: object())
+    monkeypatch.setattr(analysis, "_claude_analyse", lambda *_: pytest.fail("must not reach provider"))
+    analysis._active.update(range(analysis.MAX_CONCURRENT))
+    assert analyse("wording_review", "Continue without cover")["fallback_reason"] == "busy"
+    analysis._active.clear()
+    analysis._recent.extend([analysis.time.monotonic()] * analysis.REQUESTS_PER_MINUTE)
+    assert analyse("wording_review", "Continue without cover")["fallback_reason"] == "rate_limited"

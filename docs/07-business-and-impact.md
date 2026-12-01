@@ -34,6 +34,10 @@
 
 ## Business model
 
+Start with Indian flight checkout. Keep the price check and warnings free for travellers. The first paid offer is a fixed-scope checkout audit for travel platforms and online travel agencies. A product or QA team gets reproducible scenarios, the totals and disclosures observed at each step, and a follow-up check after fixes. The pilot measures whether the report helps the team find and fix problems it would otherwise miss.
+
+Recruit early travellers through campus and travel communities. Measure the share who reach a verified quote, return for a second search, and confirm a saving. For the paid pilot, track time to reproduce an issue, fixes confirmed on retest, and willingness to renew for ongoing regression checks. Compare pilot revenue against reviewer time, hosting and model requests. A platform's payment buys testing and follow-up, with consumer findings based on the same evidence rules for all sites.
+
 **Target customers**
 
 - India's online shoppers and flyers

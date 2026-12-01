@@ -52,6 +52,7 @@
     DPB.state.snapshot = snap;
     DPB.ledger.enterStep(snap.step);
     DPB.ledger.update(snap);
+    DPB.state.priceAlert = DPB.ledger.observePrice(snap, rescan);
     const found = DPB.rules.run(snap, DPB.state.session);
     DPB.state.findings = DPB.ai.resolve(found, rescan);
     DPB.ledger.recordFindings(DPB.state.findings);

@@ -38,8 +38,8 @@
 ## Detection: rules first, AI second
 
 - **Rules** are fast, free, work offline and are easy to explain. They catch the traps with a clear signal: a paid box ticked before the user touched it, a new fee on a later step, a timer that goes back up, a decline link at a tenth of the size of the "Add" button.
-- **AI** handles what rules can't: guilt-trip wording, double negatives, ads dressed up as results, and layouts we have never seen. Because it reads meaning rather than fixed positions, a site redesign doesn't break it.
-- **Every finding** is mapped to one of the CCPA's 13 dark patterns. The full mapping is in the [detection rulebook](04-dark-pattern-rules.md).
+- **AI** reviews selected checkout labels for guilt-trip wording or confusing choices. Site adapters still depend on the page exposing recognizable fields and prices.
+- Confirmed patterns use the labels in the [detection rulebook](04-dark-pattern-rules.md). An unexplained price increase is shown as a separate observation.
 
 | How sure | What the agent does |
 |---|---|
@@ -144,12 +144,12 @@ The complaint text is filled from a fixed template with facts from the ledger: s
 
 ## Privacy and security
 
-- **Local first:** rules run in the browser. Only short snippets of suspicious elements leave it.
+- **Local first:** rules run in the browser. Wording checks send a short control label, its type, and the checkout stage.
 - **Payment stays private:** payment, OTP and password fields are never read, stored or sent.
 - **Secrets stay on the backend:** the Claude and ElevenLabs keys live on the server, never inside the extension.
 - **Minimal access:** the extension runs only on checkout pages the user turns it on for; no access to other tabs or history.
 - **Short memory:** evidence is private and auto-deleted after 30 days; ledger data is anonymised.
-- **Abuse limits:** API Gateway rate limits protect the backend and our free-tier budget.
+- **Cloud request limits:** the browser caps checks per checkout. The backend limits concurrency and request rate per process.
 
 ## Performance and cost targets
 
@@ -167,7 +167,7 @@ These are targets for hack day, not measurements.
 | Problem | What the agent does |
 |---|---|
 | AI is slow or unavailable | Rules keep working; AI-only findings show as "couldn't check" |
-| The site changes its layout | AI reads meaning, not fixed positions |
+| The site changes its layout | The extension can report a failed or incomplete check. A checkout adapter may need an update. |
 | A fix doesn't lower the total | Stops, tells the user and leaves the page as it is |
 | The site re-adds an item | Flags it again |
 | No internet | Rule checks, the ledger and the Honest Price card still work in the browser |
@@ -200,3 +200,20 @@ A server-side bot would be blocked, would need the user's login, and would see a
 | Cropped-image AI checks, Chrome side panel, TypeScript + React | – | Hack day |
 
 Next: the full [detection rulebook →](04-dark-pattern-rules.md)
+## Checkout review and Claude safeguards
+
+The browser compares two stable price snapshots in the same tab. It compares the increase in the site's total with the change in the listed amounts, including discounts. A gap greater than ₹1 produces an informational warning. The shopper can download a report containing only the two totals, the unexplained amount, and the currency.
+
+**Review checkout wording** lets a shopper select a visible checkout control for a read-only assessment. The request includes a short label, the type of control, and the checkout stage. The browser excludes payment controls, and the browser and API screen the text for common personal and payment identifiers. The backend treats page text as untrusted and requires a supported pattern and a quote from the submitted label before returning a cloud warning. The new review cannot change the page. Existing fixes still require shopper approval.
+
+The browser reuses successful verdicts and shares duplicate requests. Each checkout gets up to six automatic checks and two shopper-requested reviews. The API limits cloud checks to two simultaneous calls and twenty attempts in a rolling minute per backend process. A provider 429 pauses new calls for the supplied `Retry-After` interval in seconds, defaulting to a minute. If cloud analysis is unavailable, known wording checks use local rules and manual reviews report that the AI assessment is unavailable. Price checks continue locally.
+
+### Rehearse an unfamiliar trap
+
+Run `python -m http.server 8080` from this branch's checkout. Use the unpacked extension from this checkout or use preview mode in a Chrome profile without the extension.
+
+1. Open [FlyCheapo in unexplained-increase mode](http://localhost:8080/demo-site/?mode=unexplained&agent=preview). Select a fare and pause on passenger details long enough for the price to settle.
+2. Continue to payment. The payable amount increases by ₹249 while the visible price lines stay the same. Open the extension panel and show the **Unexplained increase** warning.
+3. Repeat in [honest mode](http://localhost:8080/demo-site/?mode=honest&agent=preview). The same transition should stay quiet.
+
+To evaluate the wording detector next, collect redacted examples of pressure, neutral alternatives, and genuinely ambiguous wording. Ask two reviewers to label them independently and hold out whole checkout flows for evaluation. Compare the rules and the prompted model on missed traps, false alarms, request count, and latency before deciding whether to train a model.
