@@ -1,0 +1,8 @@
+[project]
+name = "packcheck"
+version = "0.1.0"
+description = "Report oversized packaging artifacts from the command line."
+dependencies = ["click>=8"]
+
+[project.scripts]
+packcheck = "cli:main"
