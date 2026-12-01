@@ -121,7 +121,8 @@ class LookaheadLine(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     label: str = Field(min_length=1, max_length=120)
-    amount: float = Field(ge=0)
+    # Discount rows ("FlyBank discount", Yatra's "(-)" lines) arrive as negative amounts.
+    amount: float = Field(ge=-1_000_000, le=1_000_000)
     preselected: bool = False
 
 

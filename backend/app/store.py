@@ -209,7 +209,11 @@ def _aggregate_lines(bucket: Dict[str, dict], reports: int) -> List[dict]:
 
 
 def apply_lookahead(result: dict) -> dict:
-    """Store one look-ahead price check in SQLite and fold stats into the site's profile."""
+    """Store one look-ahead price check in SQLite and fold stats into the site's profile.
+
+    Lines with a negative amount are discounts: they never count as fees or pre-selected
+    extras, and are collected separately as `discounts_seen` (typical_amount is the size
+    of the discount, as a positive number)."""
     site = result["site"]
     advertised = float(result["advertised"])
     total = float(result["total"])
@@ -233,6 +237,7 @@ def apply_lookahead(result: dict) -> dict:
     ratios = []
     fees_bucket: Dict[str, dict] = {}
     preselected_bucket: Dict[str, dict] = {}
+    discounts_bucket: Dict[str, dict] = {}
 
     for row_adv, row_total, row_lines_json in rows:
         deltas.append(row_total - row_adv)
@@ -240,13 +245,24 @@ def apply_lookahead(result: dict) -> dict:
             ratios.append(row_total / row_adv)
         seen_fees = set()
         seen_preselected = set()
+        seen_discounts = set()
         for line in json.loads(row_lines_json):
             label = str(line.get("label") or "").strip()
             amount = float(line.get("amount") or 0)
             preselected = bool(line.get("preselected"))
-            if not label or amount <= 0:
+            if not label:
                 continue
             key = label.lower()
+            if amount < 0:
+                entry = discounts_bucket.setdefault(key, {"label": label, "amounts": [], "count": 0})
+                entry["label"] = label
+                entry["amounts"].append(-amount)
+                if key not in seen_discounts:
+                    entry["count"] += 1
+                    seen_discounts.add(key)
+                continue
+            if amount == 0:
+                continue
             if not preselected and _BASE_FARE_RE.match(label) and abs(amount - row_adv) < 1:
                 continue
             target = preselected_bucket if preselected else fees_bucket
@@ -260,6 +276,7 @@ def apply_lookahead(result: dict) -> dict:
 
     fees_seen = _aggregate_lines(fees_bucket, reports)
     preselected_extras = _aggregate_lines(preselected_bucket, reports)
+    discounts_seen = _aggregate_lines(discounts_bucket, reports)
 
     profile = get_profile(site)
     late = {fee["label"].lower(): fee for fee in (profile.get("late_fees") or [])}
@@ -279,6 +296,7 @@ def apply_lookahead(result: dict) -> dict:
             "average_ratio": round(sum(ratios) / len(ratios), 4) if ratios else None,
             "fees_seen": fees_seen,
             "preselected_extras": preselected_extras,
+            "discounts_seen": discounts_seen,
         },
         "updated": now,
     })

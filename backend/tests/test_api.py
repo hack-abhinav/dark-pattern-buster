@@ -144,6 +144,47 @@ def test_lookahead_result_folds_into_profile_and_site_info():
     assert saved_rows == 2
 
 
+def test_lookahead_discount_lines_are_accepted_but_not_counted_as_fees():
+    # The exact report the extension sends for FlyCheapo (site may carry a port).
+    res = client.post("/lookahead-result", json={
+        "site": "hack-abhinav.github.io",
+        "advertised": 4999,
+        "total": 5400,
+        "lines": [
+            {"label": "Convenience fee", "amount": 449},
+            {"label": "FlyBank discount", "amount": -500},
+        ],
+    })
+    assert res.status_code == 200, res.text
+    profile = res.json()
+    la = profile["lookahead"]
+    assert [f["label"] for f in la["fees_seen"]] == ["Convenience fee"]
+    assert la["preselected_extras"] == []
+    assert la["discounts_seen"] == [{"label": "FlyBank discount", "typical_amount": 500, "count": 1, "frequency": 1.0}]
+    assert "flybank discount" not in {f["label"].lower() for f in profile["late_fees"]}
+    assert "flybank discount" not in {e["label"].lower() for e in profile["sneaked_extras"]}
+
+    # A pre-ticked discount row (Yatra "(-)" style) is still a discount, not a sneaked extra.
+    res = client.post("/lookahead-result", json={
+        "site": "localhost:8080",
+        "advertised": 6000,
+        "total": 5800,
+        "lines": [{"label": "(-) Coupon YATRA200", "amount": -200, "preselected": True}],
+    })
+    assert res.status_code == 200, res.text
+    profile = res.json()
+    assert profile["lookahead"]["fees_seen"] == []
+    assert profile["lookahead"]["preselected_extras"] == []
+    assert profile["lookahead"]["discounts_seen"][0]["typical_amount"] == 200
+    assert profile["late_fees"] == [] and profile["sneaked_extras"] == []
+
+    # Still bounded, and the headline prices still can't be negative.
+    base = {"site": "fairair.test", "advertised": 4000, "total": 4200}
+    assert client.post("/lookahead-result", json={**base, "lines": [{"label": "Discount", "amount": -2_000_000}]}).status_code == 422
+    assert client.post("/lookahead-result", json={**base, "advertised": -1}).status_code == 422
+    assert client.post("/lookahead-result", json={**base, "total": -1}).status_code == 422
+
+
 def test_lookahead_validation_and_pii_rejection():
     base = {"site": "fairair.test", "advertised": 4000, "total": 4200, "lines": [{"label": "Convenience fee", "amount": 200, "preselected": False}]}
 
