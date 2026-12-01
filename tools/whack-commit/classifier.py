@@ -33,7 +33,7 @@ KEYWORDS = {
                 "bug-fix wording"),
     "tune": (8, r"\b(?:cach(?:e|ed|ing)|memo(?:ize|ized|ization)?|batch(?:ing)?|lazy)\b"
              r"|\bO\([^)]+\)|\b(?:useMemo|lru_cache|lazyLoad)\b", "performance wording"),
-    "experiment": (8, r"\b(?:prototype|spike|poc|experimental|experiment)\b",
+    "experiment": (8, r"\b(?:prototype|spike|poc|experimental)\b",
                    "experiment wording"),
     "blueprint": (7, r"\b(?:refactor|restructure|extract helper|deduplicate|consolidate)\b",
                   "refactoring wording"),
@@ -131,20 +131,26 @@ def score_file(change: Change) -> FileScore:
 
     if (path.suffix in {".css", ".scss", ".sass", ".less", ".html", ".vue", ".svelte", ".jsx", ".tsx"}
             or path_dirs & {"ui", "components", "views", "widgets", "styles", "templates"}):
-        result.add("polish", 9, "UI path or extension")
+        result.add("polish", 13, "UI path or extension")
     if tokens & {"ai", "ml", "model", "models", "train", "training", "prompt", "prompts",
                  "embedding", "embeddings", "llm", "claude", "inference"}:
-        result.add("brainwave", 9, "AI or ML path")
+        result.add("brainwave", 13, "AI or ML path")
     if tokens & {"experiment", "experiments", "prototype", "prototypes", "spike", "poc"}:
-        result.add("experiment", 9, "experiment path")
+        result.add("experiment", 13, "experiment path")
     if change.status == "R":
-        result.add("blueprint", 7, "renamed with line changes")
+        points = 11 if change.added == change.removed else 7
+        result.add("blueprint", points, "renamed with line changes")
     if change.status == "D":
         result.add("blueprint", 4, "removed file")
     elif change.status in {"A", "C"}:
         result.add("whack", 3, "new file")
 
     added = "\n".join(line for sign, line in change.lines if sign == "+")
+    if change.status == "M" and change.added == change.removed and change.added >= 2:
+        removed_lines = {line.strip() for sign, line in change.lines if sign == "-" and line.strip()}
+        moved_lines = {line.strip() for line in added.splitlines() if line.strip()} & removed_lines
+        if len(moved_lines) >= max(2, change.added // 2):
+            result.add("blueprint", 8, "existing lines moved with no net new lines")
     for prefix, (points, pattern, reason) in KEYWORDS.items():
         if re.search(pattern, added, re.IGNORECASE):
             result.add(prefix, points, reason)
@@ -152,7 +158,7 @@ def score_file(change: Change) -> FileScore:
                  r"\b(?:is(?: not)? None|[!=]==?\s*(?:null|undefined))\b", added):
         result.add("unbreak", 4, "added error handling or a null check")
     if declarations(change):
-        result.add("whack", 5, "new declaration or route")
+        result.add("whack", 7, "new declaration or route")
     if not any(result.scores.values()):
         result.add("whack", 2, "general implementation change")
     return result
@@ -161,8 +167,8 @@ def score_file(change: Change) -> FileScore:
 def related(left: FileScore, right: FileScore) -> bool:
     left_path = PurePosixPath(left.change.path)
     right_path = PurePosixPath(right.change.path)
-    left_terms = set(words(left_path.stem)) - GENERIC_WORDS
-    right_terms = set(words(right_path.stem)) - GENERIC_WORDS
+    left_terms = set(words(f"{left_path.parent.name} {left_path.stem}")) - GENERIC_WORDS
+    right_terms = set(words(f"{right_path.parent.name} {right_path.stem}")) - GENERIC_WORDS
     if left_terms & right_terms:
         return True
     if left.prefix not in SUPPORT:
