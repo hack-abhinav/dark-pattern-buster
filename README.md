@@ -202,7 +202,7 @@ Details: [docs/07-business-and-impact.md](docs/07-business-and-impact.md)
 | [docs/05-flycheapo-demo.md](docs/05-flycheapo-demo.md) | The fictional demo airline: pages, 9 traps and expected totals |
 | [docs/06-hack-day-plan.md](docs/06-hack-day-plan.md) | 24-hour timeline, workstreams, checkpoints, demo script, risks and fallbacks |
 | [docs/07-business-and-impact.md](docs/07-business-and-impact.md) | Impact, feasibility, revenue, go-to-market and roadmap |
-| [docs/08-real-site-recon.md](docs/08-real-site-recon.md) | Yatra and SpiceJet booking walkthrough observations |
+| [docs/08-real-site-recon.md](docs/08-real-site-recon.md) | Yatra guest checkout from flight search to the payment gateway |
 
 ## Team Dangling Pointers
 

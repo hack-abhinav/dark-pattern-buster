@@ -1,6 +1,6 @@
-# 8. Real-site booking walkthroughs
+# 8. Yatra booking walkthrough
 
-**Recommend Yatra for the first supported site.** The tester reported that Yatra had more steps than SpiceJet, and reached Yatra’s payment gateway as a guest without a login, signup, OTP or CAPTCHA. The gateway displayed the amount payable before the tester had to authorize a payment. SpiceJet’s payment reachability is still unverified.
+**Yatra is the first site selected for extension support.** The tester reached its payment gateway as a guest without login, signup, OTP or CAPTCHA. The gateway displayed the amount payable before payment authorization.
 
 ## Yatra guest checkout
 
@@ -26,7 +26,3 @@ The tester searched for one adult in economy from New Delhi (DEL) to Mumbai (BOM
 The last checkout summary showed ₹10,110. The gateway showed ₹10,643, a rise of ₹533. The ₹532 convenience fee accounts for all but ₹1. The gateway’s flight price before discount was ₹10,570, while the earlier fare and seats added to ₹10,569 (₹9,668 + ₹901). The captures do not explain that ₹1 difference.
 
 For extension support, the tester identified passenger name, contact email and phone as details a traveller could supply ahead of time. The form also marked gender as required and displayed a nationality selector. The name-review dialog is a distinct step before seats. The payment gateway is the stopping point for this walkthrough. Authentication during payment authorization was outside its scope.
-
-## SpiceJet
-
-The tester reported fewer steps on SpiceJet. Its per-step URL patterns, button labels, passenger fields, preselected extras, fee timing and authentication prompts remain undocumented. Whether a guest can reach its payment gateway without an OTP or CAPTCHA is still open.
