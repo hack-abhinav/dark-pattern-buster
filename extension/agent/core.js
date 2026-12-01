@@ -357,7 +357,7 @@
     }
   };
 
-  // Calls the AWS backend (API Gateway → Lambda). In the extension, the background
+  // Calls our backend (FastAPI on the laptop or a free host). In the extension, the background
   // service worker makes the call, so the website never sees it.
   P.backend = async function (path, opts) {
     const o = Object.assign({ method: 'POST' }, opts || {});

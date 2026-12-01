@@ -2,9 +2,9 @@
 
 [← 2. Solution](02-solution.md) · [Back to README](../README.md) · Next: [4. Detection rulebook →](04-dark-pattern-rules.md)
 
-> A Chrome extension in the user's own browser does the watching and fixing. A small serverless AWS backend adds AI checks, storage and voice. The prototype in this repo builds most of it: see [What the prototype builds](#what-the-prototype-builds) at the end.
+> A Chrome extension in the user's own browser does the watching and fixing. A small FastAPI backend adds AI checks, storage and voice. The organisers gave no AWS credits, so it runs on a laptop or any free Python host with no cloud account; an AWS Lambda template stays as a later option. The prototype in this repo builds most of it: see [What the prototype builds](#what-the-prototype-builds) at the end.
 
-**Data flow:** checkout page → content script → rule engine → (only if unsure) API Gateway → Lambda → Bedrock → overlay → you tap "Fix it" → fixes applied → site total re-read → Price Ledger + voice alert.
+**Data flow:** checkout page → content script → rule engine → (only if unsure) backend → Claude API → overlay → you tap "Fix it" → fixes applied → site total re-read → Price Ledger + voice alert.
 
 ## Components
 
@@ -14,13 +14,12 @@
 | **Rule engine** | In the browser | Instant checks for the common traps | JavaScript heuristics |
 | **Overlay panel** | In the browser (prototype: a panel in a closed shadow root that the site's CSS can't restyle; planned: Chrome's side panel, which the website can't hide) | Findings, "Fix it", Honest Price card, voice and complaint buttons | Plain JavaScript in the prototype, React on hack day |
 | **Background service worker** | In the browser | Keeps the Price Ledger for the session and talks to the backend | Chrome Extension Manifest V3 |
-| **API Gateway** | AWS | One HTTPS entry point, with rate limits | Amazon API Gateway |
-| **Analysis service** | AWS | Sends uncertain elements to the AI, calls ElevenLabs, updates scores | FastAPI (Python) on AWS Lambda |
-| **AI model** | AWS | Reads wording (and, later, small images) for subtle patterns | Claude on Amazon Bedrock; the prototype defaults to Claude Opus 5.5 at low effort, set by `BEDROCK_MODEL_ID` |
-| **Price Ledger and site profiles** | AWS | Anonymised price lines per step; Fairness Score and the fees each site usually adds late | Amazon DynamoDB |
-| **Evidence store** | AWS | Cropped screenshots for complaints, only when the user asks | Amazon S3 (private, auto-deleted after 30 days) |
+| **Analysis service** | Laptop or free host | Sends uncertain elements to the AI, calls ElevenLabs, updates scores | FastAPI (Python) |
+| **AI model** | Claude API | Reads wording (and, later, small images) for subtle patterns | Claude Opus 5.5 at low effort, set by `CLAUDE_MODEL`; Bedrock optional; a local fallback with no key |
+| **Price Ledger and site profiles** | Backend | Anonymised price lines per step; Fairness Score and the fees each site usually adds late | SQLite file (DynamoDB optional) |
+| **Evidence store** | Backend | Cropped screenshots for complaints, only when the user asks | Local folder (S3 optional) |
 | **Voice** | ElevenLabs | Speaks alerts and the final saving in English and Hindi | ElevenLabs text-to-speech |
-| **Demo site** | AWS | FlyCheapo, the fictional airline with 8 traps | Static HTML and JavaScript in the prototype; hosted on AWS Amplify |
+| **Demo site** | GitHub Pages | FlyCheapo, the fictional airline with 8 traps | Static HTML and JavaScript |
 
 ## What happens on one checkout page
 
@@ -29,7 +28,7 @@
 | 1 | Content script | A checkout step loads or changes. The script builds a **page snapshot** (see below). |
 | 2 | Rule engine | Runs on the snapshot in under 100 ms and flags obvious traps: pre-ticked paid boxes, a price that wasn't there on the last step, a timer that restarted, a skip link far smaller than the main button. |
 | 3 | Service worker | For anything the rules aren't sure about, it sends a short text snippet (and, only if needed, a cropped image of that one element) to API Gateway. |
-| 4 | Lambda + Bedrock | The model answers four questions: which CCPA pattern (or none), how sure it is, a one-line explanation for a normal shopper, and the safest fix. |
+| 4 | Backend + Claude | The model answers four questions: which CCPA pattern (or none), how sure it is, a one-line explanation for a normal shopper, and the safest fix. |
 | 5 | Overlay | Shows the findings and the Honest Price card. The top finding can be read aloud through ElevenLabs. |
 | 6 | User | Switches off any fix they don't want and taps **Fix it**. |
 | 7 | Content script | Applies only the approved fixes, using the page's own controls. |
@@ -68,7 +67,7 @@ The ledger is the agent's running receipt for one checkout. For every step it re
 - **Bait and switch (stretch goal):** the fare at checkout is higher than the fare at search for the same flight.
 - **Honest total:** the advertised fare plus every compulsory charge, without the sneaked extras. Once the backend has seen a site add a fee at payment, the card can warn from the first step: "This site usually adds a ₹199 convenience fee at payment."
 
-During checkout the ledger lives in the extension. When the checkout ends, an anonymised summary (no names, no booking IDs) goes to DynamoDB to update the site's Fairness Score and its list of late fees.
+During checkout the ledger lives in the extension. When the checkout ends, an anonymised summary (no names, no booking IDs) goes to the backend's database (SQLite) to update the site's Fairness Score and its list of late fees.
 
 ## How "Fix it" works safely
 
@@ -81,7 +80,7 @@ During checkout the ledger lives in the extension. When the checkout ends, an an
 
 ## Data we store
 
-**Price Ledger line** (DynamoDB, anonymised)
+**Price Ledger line** (SQLite, anonymised)
 
 | Field | Meaning |
 |---|---|
@@ -94,7 +93,7 @@ During checkout the ledger lives in the extension. When the checkout ends, an an
 | Outcome | Kept, or removed by "Fix it" |
 | Seen at | Date and time |
 
-**Site profile** (DynamoDB)
+**Site profile** (SQLite)
 
 | Field | Meaning |
 |---|---|
@@ -130,7 +129,7 @@ The complaint text is filled from a fixed template with facts from the ledger: s
 
 - **Local first:** rules run in the browser. Only short snippets of suspicious elements leave it.
 - **Payment stays private:** payment, OTP, password and personal fields are never read, stored or sent.
-- **Secrets stay on AWS:** the ElevenLabs key and Bedrock access live on the AWS side, never inside the extension.
+- **Secrets stay on the backend:** the Claude and ElevenLabs keys live on the server, never inside the extension.
 - **Minimal access:** the extension runs only on checkout pages the user turns it on for; no access to other tabs or history.
 - **Short memory:** evidence is private and auto-deleted after 30 days; ledger data is anonymised.
 - **Abuse limits:** API Gateway rate limits protect the backend and our free-tier budget.
@@ -144,7 +143,7 @@ These are targets for hack day, not measurements.
 | Rule checks per page change | Under 100 ms |
 | AI check per uncertain element | Under 3 seconds, in the background; rule results show first |
 | Fix + verify | Under 2 seconds |
-| Cost during the hackathon | Near zero on AWS and ElevenLabs free tiers |
+| Cost during the hackathon | Near zero: no cloud account, cents of Claude API use, ElevenLabs free tier |
 
 ## When something goes wrong
 
@@ -158,7 +157,9 @@ These are targets for hack day, not measurements.
 
 ## Sponsor technology
 
-- **AWS:** six services, each with a clear job: **Bedrock** for AI checks, **Lambda** and **API Gateway** for the backend, **DynamoDB** for the ledger and site profiles, **S3** for evidence, and **Amplify** to host FlyCheapo.
+- **Claude (Anthropic):** the AI checks for subtle patterns such as guilt-trip wording and double-negative checkboxes.
+- **n8n (from the organisers):** optional automations around the backend, such as sending the complaint draft or a daily fee-profile report.
+- **AWS:** not used at the hackathon (no credits). The Lambda, DynamoDB and S3 template stays in the repo for scaling up later.
 - **ElevenLabs:** spoken alerts and the final saving in English and Hindi, so elderly, low-vision and first-time users hear the fine print instead of missing it.
 
 ## Why a browser extension
@@ -172,12 +173,13 @@ A server-side bot would be blocked, would need the user's login, and would see a
 | Page snapshot (never reads payment or free-text fields) | [extension/agent/snapshot.js](../extension/agent/snapshot.js), [core.js](../extension/agent/core.js) | ✅ |
 | Rule engine for all 8 FlyCheapo traps | [extension/agent/rules.js](../extension/agent/rules.js) | ✅ |
 | Price Ledger across steps, Fairness Score, site memory | [extension/agent/ledger.js](../extension/agent/ledger.js) | ✅ |
-| AI checks with "couldn't check" when offline | [extension/agent/ai.js](../extension/agent/ai.js), [backend/app/analysis.py](../backend/app/analysis.py) | ✅ (local fallback without AWS) |
+| AI checks with "couldn't check" when offline | [extension/agent/ai.js](../extension/agent/ai.js), [backend/app/analysis.py](../backend/app/analysis.py) | ✅ (local fallback without a Claude key) |
 | Fix it, verify against the site's total, one-tap undo | [extension/agent/fixer.js](../extension/agent/fixer.js) | ✅ |
 | Overlay, Honest Price card, highlights, voice, complaint draft | [extension/agent/overlay.js](../extension/agent/overlay.js) | ✅ |
 | Background worker, read-only check from the popup | [extension/background.js](../extension/background.js), [popup.js](../extension/popup.js) | ✅ |
 | Analyse, Site info, Speak, Ledger summary, Evidence | [backend/app/main.py](../backend/app/main.py) | ✅ (8 tests) |
-| API Gateway, Lambda, DynamoDB, S3 with 30-day expiry | [backend/template.yaml](../backend/template.yaml) | Template ready, not yet deployed |
+| Storage with no cloud account: SQLite + local evidence folder | [backend/app/store.py](../backend/app/store.py) | ✅ |
+| Optional AWS setup (Lambda, DynamoDB, S3) | [backend/template.yaml](../backend/template.yaml) | Template kept for later; not used (no credits) |
 | Cropped-image AI checks, Chrome side panel, TypeScript + React | – | Hack day |
 
 Next: the full [detection rulebook →](04-dark-pattern-rules.md)

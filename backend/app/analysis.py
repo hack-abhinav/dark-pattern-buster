@@ -1,8 +1,13 @@
 """AI checks for subtle dark patterns: guilt-trip wording and double-negative checkboxes.
 
-The extension sends only the short text of one suspicious element. This module asks Claude on
-Amazon Bedrock which CCPA dark pattern (if any) it is. When Bedrock isn't configured or fails, a
-small local heuristic answers instead, and the response says so (engine = "local-fallback").
+The extension sends only the short text of one suspicious element. This module asks Claude which
+CCPA dark pattern (if any) it is, through the first of these that is set up:
+
+1. the Claude API directly (ANTHROPIC_API_KEY, or an `ant auth login` profile)  → engine "claude-api"
+2. Claude on Amazon Bedrock (AWS credentials; optional, we have no AWS credits) → engine "bedrock"
+3. a small local heuristic, no account needed                                  → engine "local-fallback"
+
+DPB_AI=claude | bedrock | local forces one; the default "auto" tries them in that order.
 """
 
 from __future__ import annotations
@@ -33,7 +38,8 @@ PATTERNS = {
     "rogue_malware": "Rogue malware: fake alerts or malicious downloads",
 }
 
-DEFAULT_MODEL = "anthropic.claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-5"  # Claude API model ID
+DEFAULT_BEDROCK_MODEL = "anthropic.claude-opus-5-5"
 
 SYSTEM_PROMPT = (
     "You check one element from an online checkout page for dark patterns, as defined in India's "
@@ -118,30 +124,60 @@ def local_analyse(kind: str, text: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Claude on Amazon Bedrock
+# Claude (Claude API directly, or on Amazon Bedrock)
 # ---------------------------------------------------------------------------
 
 
-def bedrock_enabled() -> bool:
-    if os.environ.get("DPB_USE_BEDROCK", "auto").lower() in ("0", "false", "no", "off"):
-        return False
-    try:
-        import boto3  # noqa: F401  (only used to check for AWS credentials)
-
-        return boto3.Session().get_credentials() is not None and _client() is not None
-    except Exception:  # boto3 missing or no credentials
-        return False
+def _mode() -> str:
+    mode = os.environ.get("DPB_AI", "auto").lower()
+    # Older setting kept working: DPB_USE_BEDROCK=off means "no cloud AI".
+    if os.environ.get("DPB_USE_BEDROCK", "auto").lower() in ("0", "false", "no", "off") and mode == "auto":
+        return "local"
+    return mode
 
 
 @lru_cache(maxsize=1)
-def _client():
+def _claude_client():
+    """Claude API client, or None when no credentials are set up."""
     try:
+        import anthropic
+
+        client = anthropic.Anthropic(max_retries=1, timeout=8.0)
+        # The constructor doesn't fail without credentials; check that one is there.
+        if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN") or getattr(client, "api_key", None) or getattr(client, "auth_token", None)):
+            return None
+        return client
+    except Exception as exc:
+        log.info("Claude API not available: %s", exc)
+        return None
+
+
+@lru_cache(maxsize=1)
+def _bedrock_client():
+    try:
+        import boto3
         from anthropic import AnthropicBedrockMantle
-    except ImportError:
-        log.warning("This anthropic SDK has no AnthropicBedrockMantle client; using the local fallback.")
+
+        if boto3.Session().get_credentials() is None:
+            return None
+    except Exception:  # boto3 / SDK client missing, or no AWS credentials
         return None
     region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1"
     return AnthropicBedrockMantle(aws_region=region)
+
+
+def engine() -> str:
+    """Which engine answers right now: "claude-api", "bedrock" or "local-fallback"."""
+    mode = _mode()
+    if mode in ("auto", "claude") and _claude_client() is not None:
+        return "claude-api"
+    if mode in ("auto", "bedrock") and _bedrock_client() is not None:
+        return "bedrock"
+    return "local-fallback"
+
+
+def bedrock_enabled() -> bool:  # kept for older callers
+    return engine() == "bedrock"
 
 
 def _parse_json(text: str) -> Optional[dict]:
@@ -154,13 +190,16 @@ def _parse_json(text: str) -> Optional[dict]:
         return None
 
 
-def _bedrock_analyse(kind: str, text: str, element_type: str, step: Optional[str]) -> Optional[dict]:
-    client = _client()
+def _claude_analyse(which: str, kind: str, text: str, element_type: str, step: Optional[str]) -> Optional[dict]:
+    if which == "claude-api":
+        client, model = _claude_client(), os.environ.get("CLAUDE_MODEL", DEFAULT_MODEL)
+    else:
+        client, model = _bedrock_client(), os.environ.get("BEDROCK_MODEL_ID", DEFAULT_BEDROCK_MODEL)
     if client is None:
         return None
     user = json.dumps({"element_type": element_type, "checkout_step": step, "suspected": kind, "text": text})
     response = client.messages.create(
-        model=os.environ.get("BEDROCK_MODEL_ID", DEFAULT_MODEL),
+        model=model,
         max_tokens=2000,
         output_config={"effort": "low"},
         system=SYSTEM_PROMPT,
@@ -180,18 +219,19 @@ def _bedrock_analyse(kind: str, text: str, element_type: str, step: Optional[str
         "confidence": data.get("confidence") if data.get("confidence") in ("high", "medium", "low") else "medium",
         "explanation": str(data.get("explanation") or "")[:240],
         "checked_means": data.get("checked_means") if data.get("checked_means") in ("opt_in", "opt_out") else None,
-        "engine": "bedrock",
+        "engine": which,
     }
 
 
 @lru_cache(maxsize=512)
 def analyse(kind: str, text: str, element_type: str = "", step: Optional[str] = None) -> dict:
     """Classify one element. Cached, because the same wording shows up on every visit."""
-    if bedrock_enabled():
+    which = engine()
+    if which != "local-fallback":
         try:
-            result = _bedrock_analyse(kind, text, element_type, step)
+            result = _claude_analyse(which, kind, text, element_type, step)
             if result:
                 return result
-        except Exception as exc:  # network, throttling, model access not granted, ...
-            log.warning("Bedrock check failed, using the local fallback: %s", exc)
+        except Exception as exc:  # network, rate limit, no credit, model access not granted, ...
+            log.warning("Claude check failed (%s), using the local fallback: %s", which, exc)
     return local_analyse(kind, text)

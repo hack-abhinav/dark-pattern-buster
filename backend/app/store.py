@@ -1,8 +1,8 @@
 """Price Ledger summaries, site profiles and evidence.
 
-On AWS: site profiles and ledger lines go to DynamoDB, evidence screenshots to a private S3 bucket
-that deletes them after 30 days. Locally (no AWS settings): an in-memory store, so the demo runs
-on a laptop with no cloud account.
+Default (no cloud account needed): a SQLite file (DPB_DB, default backend/data/dpb.sqlite3) for site
+profiles and ledger lines, and a local folder (backend/data/evidence) for evidence screenshots.
+Optional, if AWS is ever available: DynamoDB (SITE_TABLE, LEDGER_TABLE) and S3 (EVIDENCE_BUCKET).
 
 Everything stored is anonymised: a random session ID, the site's domain, price lines and findings.
 No names, booking IDs, or payment details ever reach the backend.
@@ -11,9 +11,13 @@ No names, booking IDs, or payment details ever reach the backend.
 from __future__ import annotations
 
 import base64
+import json
 import os
+import sqlite3
+import threading
 import time
 import uuid
+from pathlib import Path
 from decimal import Decimal
 from typing import Dict, List, Optional
 
@@ -21,12 +25,31 @@ SITE_TABLE = os.environ.get("SITE_TABLE")
 LEDGER_TABLE = os.environ.get("LEDGER_TABLE")
 EVIDENCE_BUCKET = os.environ.get("EVIDENCE_BUCKET")
 
-_memory_sites: Dict[str, dict] = {}
-_memory_ledger: List[dict] = []
+DATA_DIR = Path(os.environ.get("DPB_DATA_DIR") or Path(__file__).resolve().parent.parent / "data")
+DB_PATH = os.environ.get("DPB_DB") or str(DATA_DIR / "dpb.sqlite3")
+EVIDENCE_DIR = DATA_DIR / "evidence"
+
+_lock = threading.Lock()
+_conn: Optional[sqlite3.Connection] = None
 
 
 def backend_name() -> str:
-    return "dynamodb" if SITE_TABLE else "memory"
+    return "dynamodb" if SITE_TABLE else "sqlite"
+
+
+def _db() -> sqlite3.Connection:
+    global _conn
+    if _conn is None:
+        if DB_PATH != ":memory:":
+            Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+        _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        _conn.execute("CREATE TABLE IF NOT EXISTS site_profiles (site TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        _conn.execute(
+            "CREATE TABLE IF NOT EXISTS ledger_lines (session TEXT, line TEXT, site TEXT, item TEXT, amount REAL,"
+            " step TEXT, how_it_got_there TEXT, outcome TEXT, seen_at INTEGER, PRIMARY KEY (session, line))"
+        )
+        _conn.commit()
+    return _conn
 
 
 def _table(name: str):
@@ -74,14 +97,18 @@ def get_profile(site: str) -> dict:
     if SITE_TABLE:
         item = _table(SITE_TABLE).get_item(Key={"site": site}).get("Item")
         return _from_dynamo(item) if item else empty_profile(site)
-    return dict(_memory_sites.get(site) or empty_profile(site))
+    with _lock:
+        row = _db().execute("SELECT data FROM site_profiles WHERE site = ?", (site,)).fetchone()
+    return json.loads(row[0]) if row else empty_profile(site)
 
 
 def _save_profile(profile: dict) -> None:
     if SITE_TABLE:
         _table(SITE_TABLE).put_item(Item=_to_dynamo(profile))
     else:
-        _memory_sites[profile["site"]] = profile
+        with _lock:
+            _db().execute("INSERT OR REPLACE INTO site_profiles (site, data) VALUES (?, ?)", (profile["site"], json.dumps(profile)))
+            _db().commit()
 
 
 def apply_summary(summary: dict) -> dict:
@@ -136,13 +163,26 @@ def _save_lines(summary: dict) -> None:
             for line in lines:
                 batch.put_item(Item=_to_dynamo(line))
     else:
-        _memory_ledger.extend(lines)
+        cols = ("session", "line", "site", "item", "amount", "step", "how_it_got_there", "outcome", "seen_at")
+        with _lock:
+            _db().executemany(
+                f"INSERT OR REPLACE INTO ledger_lines ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                [tuple(line[c] for c in cols) for line in lines],
+            )
+            _db().commit()
 
 
 def save_evidence(session: str, image_base64: str) -> Optional[str]:
-    """Store a cropped screenshot in the private evidence bucket; return a link valid for 7 days."""
+    """Store a cropped screenshot and return where to fetch it.
+
+    Locally: a file under data/evidence, served back by GET /evidence/<session>/<file> (a path, which
+    the caller turns into a full URL). With EVIDENCE_BUCKET: a private S3 link valid for 7 days."""
     if not EVIDENCE_BUCKET:
-        return None
+        folder = EVIDENCE_DIR / session
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"{uuid.uuid4().hex}.png"
+        (folder / name).write_bytes(base64.b64decode(image_base64))
+        return f"/evidence/{session}/{name}"
     import boto3
 
     s3 = boto3.client("s3")

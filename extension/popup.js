@@ -21,7 +21,7 @@ async function checkHealth() {
   try {
     const res = await fetch(base + '/health', { signal: AbortSignal.timeout(3000) });
     const h = await res.json();
-    show($('health'), `Backend connected. AI: ${h.ai === 'bedrock' ? 'Amazon Bedrock' : 'local fallback'} · Voice: ${h.voice ? 'ElevenLabs' : "browser's voice"}`, 'ok');
+    show($('health'), `Backend connected. AI: ${h.ai === 'claude-api' ? 'Claude' : h.ai === 'bedrock' ? 'Claude on Amazon Bedrock' : 'local fallback'} · Voice: ${h.voice ? 'ElevenLabs' : "browser's voice"}`, 'ok');
   } catch (e) {
     show($('health'), 'Backend not reachable: rules still work, AI checks show as "couldn\'t check".', 'warn');
   }

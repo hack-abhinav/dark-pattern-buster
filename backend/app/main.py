@@ -1,11 +1,12 @@
-"""Dark Pattern Buster backend: FastAPI, deployed on AWS Lambda behind Amazon API Gateway.
+"""Dark Pattern Buster backend: FastAPI. Runs on a laptop (no cloud account needed) or any host
+that runs Python; the AWS Lambda template is kept as an option.
 
 Operations (see docs/03-architecture.md):
-  POST /analyse         AI check of one uncertain element (Amazon Bedrock, local fallback)
+  POST /analyse         AI check of one uncertain element (Claude API, Bedrock, or local fallback)
   GET  /site-info       a site's Fairness Score and the fees it usually adds late
   POST /speak           spoken alert (ElevenLabs), MP3
   POST /ledger-summary  anonymised summary of a finished checkout → updated Fairness Score
-  POST /evidence        cropped screenshot → private S3 link
+  POST /evidence        cropped screenshot → link to the stored copy
 
 Run locally:  uvicorn app.main:app --port 8000
 """
@@ -15,7 +16,8 @@ from __future__ import annotations
 import re
 from typing import List, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -26,7 +28,18 @@ app = FastAPI(title="Dark Pattern Buster API", version="0.1.0")
 # The extension calls from its background worker; the in-page preview calls from the demo site.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["content-type"])
 
+
+@app.middleware("http")
+async def allow_private_network(request: Request, call_next):
+    """Let the hosted demo page (GitHub Pages, https) call this backend on the presenter's laptop."""
+    response = await call_next(request)
+    response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
+
+
 SITE_RE = re.compile(r"^[a-z0-9.-]+(:\d+)?$", re.I)
+SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+FILE_RE = re.compile(r"^[0-9a-f]{32}\.png$")
 
 
 class AnalyseRequest(BaseModel):
@@ -42,7 +55,7 @@ class AnalyseResponse(BaseModel):
     confidence: Literal["high", "medium", "low"]
     explanation: str
     checked_means: Optional[Literal["opt_in", "opt_out"]] = None
-    engine: Literal["bedrock", "local-fallback"]
+    engine: Literal["claude-api", "bedrock", "local-fallback"]
 
 
 class SpeakRequest(BaseModel):
@@ -88,7 +101,7 @@ class EvidenceRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "ai": "bedrock" if analysis.bedrock_enabled() else "local-fallback", "voice": voice.enabled(), "storage": store.backend_name()}
+    return {"ok": True, "ai": analysis.engine(), "voice": voice.enabled(), "storage": store.backend_name()}
 
 
 @app.post("/analyse", response_model=AnalyseResponse)
@@ -124,8 +137,20 @@ def ledger_summary(summary: LedgerSummary):
 
 
 @app.post("/evidence")
-def evidence(req: EvidenceRequest):
+def evidence(req: EvidenceRequest, request: Request):
+    if not SESSION_RE.match(req.session):
+        raise HTTPException(400, "bad session id")
     url = store.save_evidence(req.session, req.image_base64)
-    if not url:
-        raise HTTPException(503, "Evidence storage is not set up: set EVIDENCE_BUCKET on the server.")
+    if url and url.startswith("/"):
+        url = str(request.base_url).rstrip("/") + url
     return {"url": url}
+
+
+@app.get("/evidence/{session}/{name}")
+def evidence_file(session: str, name: str):
+    if not SESSION_RE.match(session) or not FILE_RE.match(name):
+        raise HTTPException(404)
+    path = store.EVIDENCE_DIR / session / name
+    if not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="image/png")

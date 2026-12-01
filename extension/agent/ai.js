@@ -2,8 +2,7 @@
  * AI checks for the subtle cases rules can't settle: guilt-trip wording (confirm shaming) and
  * double-negative checkboxes (trick questions).
  *
- * Only the short text of the suspicious element goes to the backend (API Gateway → Lambda → Amazon
- * Bedrock). Never prices you typed, payment fields or personal details. Rule results show first;
+ * Only the short text of the suspicious element goes to the backend (our FastAPI server → Claude). Never prices you typed, payment fields or personal details. Rule results show first;
  * AI verdicts arrive in the background. If the backend can't be reached, the finding stays a
  * "possible trick" and is never fixed automatically.
  */
@@ -16,7 +15,7 @@
   const A = (DPB.ai = {});
 
   const pending = new Map();
-  A.engine = null; // 'bedrock' | 'local-fallback' | 'offline'
+  A.engine = null; // 'claude-api' | 'bedrock' | 'local-fallback' | 'offline'
 
   function cacheKey(need) {
     return need.kind + ':' + U.hash(need.text);
@@ -37,7 +36,7 @@
     const out = Object.assign({}, f, {
       status: 'open',
       confidence: verdict.confidence === 'high' ? 'high' : 'medium',
-      source: verdict.engine === 'bedrock' ? 'ai' : 'ai-fallback',
+      source: verdict.engine === 'local-fallback' ? 'ai-fallback' : 'ai',
       explain: verdict.explanation || f.explain
     });
     if (f.pattern === 'trick_question') {

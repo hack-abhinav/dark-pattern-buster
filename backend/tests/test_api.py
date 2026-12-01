@@ -1,9 +1,14 @@
-"""Backend tests. They run with no AWS or ElevenLabs account: Bedrock is switched off, so the
-local fallback answers, and storage is in memory."""
+"""Backend tests. They run with no cloud, Claude or ElevenLabs account: cloud AI is switched off,
+so the local fallback answers, and storage is a throwaway SQLite file."""
 
+import base64
 import os
+import tempfile
 
-os.environ["DPB_USE_BEDROCK"] = "off"
+_tmp = tempfile.mkdtemp()
+os.environ["DPB_AI"] = "local"
+os.environ["DPB_DATA_DIR"] = _tmp
+os.environ["DPB_DB"] = os.path.join(_tmp, "test.sqlite3")
 os.environ.pop("ELEVENLABS_API_KEY", None)
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -21,7 +26,7 @@ def analyse(kind, text, element_type="button"):
 
 def test_health():
     body = client.get("/health").json()
-    assert body["ok"] and body["ai"] == "local-fallback" and body["storage"] == "memory"
+    assert body["ok"] and body["ai"] == "local-fallback" and body["storage"] == "sqlite"
 
 
 def test_guilt_trip_decline_is_confirm_shaming():
@@ -70,3 +75,16 @@ def test_site_info_rejects_non_domains():
 
 def test_speak_without_key_returns_503():
     assert client.post("/speak", json={"text": "hello", "lang": "en"}).status_code == 503
+
+
+def test_evidence_is_stored_and_served_locally():
+    png = base64.b64encode(b"\x89PNG fake").decode()
+    url = client.post("/evidence", json={"session": "s1", "image_base64": png}).json()["url"]
+    path = url.split("://", 1)[1].split("/", 1)[1]
+    res = client.get("/" + path)
+    assert res.status_code == 200 and res.content == b"\x89PNG fake"
+
+
+def test_evidence_rejects_path_tricks():
+    assert client.post("/evidence", json={"session": "../x", "image_base64": "AA=="}).status_code == 400
+    assert client.get("/evidence/s1/..%2Fx.png").status_code == 404

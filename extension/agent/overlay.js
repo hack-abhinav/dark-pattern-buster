@@ -208,7 +208,7 @@
     const cls = [fixed ? 'fixed' : f.status === 'checking' ? 'checking' : f.confidence].join(' ');
     const conf = f.status === 'checking' ? 'AI checking…'
       : f.status === 'unchecked' ? "Couldn't check: AI offline"
-      : `${f.source === 'ai' ? 'AI (Bedrock)' : f.source === 'ai-fallback' ? 'AI fallback' : 'Rule'} · ${f.confidence === 'high' ? 'sure' : 'possible trick'}`;
+      : `${f.source === 'ai' ? 'AI (Claude)' : f.source === 'ai-fallback' ? 'AI fallback' : 'Rule'} · ${f.confidence === 'high' ? 'sure' : 'possible trick'}`;
     const cost = f.cost > 0 ? `<span class="cost">+${money(f.cost)}</span>` : '';
     const sw = live && !DPB.state.readOnly && fixable(f)
       ? `<label class="switch" title="Include in Fix it"><input type="checkbox" data-toggle="${esc(f.id)}" ${enabled(f) ? 'checked' : ''}></label>`
@@ -255,7 +255,7 @@
     const savingLabel = p.pending > 0 ? 'You save' : p.saved > 0 ? 'Saved' : 'You save';
     const savingValue = p.pending > 0 ? p.pending + p.saved : p.saved;
 
-    const engine = DPB.ai.engine === 'bedrock' ? 'Amazon Bedrock' : DPB.ai.engine === 'local-fallback' ? 'backend (local fallback)' : DPB.ai.engine === 'offline' ? 'offline: rules only' : 'not needed yet';
+    const engine = DPB.ai.engine === 'claude-api' ? 'Claude' : DPB.ai.engine === 'bedrock' ? 'Claude on Amazon Bedrock' : DPB.ai.engine === 'local-fallback' ? 'backend (local fallback)' : DPB.ai.engine === 'offline' ? 'offline: rules only' : 'not needed yet';
 
     const html = `
       <header>

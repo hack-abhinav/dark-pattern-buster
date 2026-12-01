@@ -3,7 +3,7 @@
 **An AI browser agent that catches checkout tricks, undoes them with your OK, and shows the honest price before you pay.**
 
 > [!IMPORTANT]
-> **Working MVP prototype.** The organisers withdrew the ideathon's No-Code Rule, so this repo now holds a basic working prototype alongside the plans: the Chrome extension agent, FlyCheapo (the fictional demo airline with 8 traps), and the AWS backend. It runs the full demo end to end on a laptop. We keep improving it until Ideation Day, and build the full product at the 24-hour offline hackathon on 1–2 December 2026. [Run it in 2 minutes ↓](#run-the-prototype)
+> **Working MVP prototype.** The organisers withdrew the ideathon's No-Code Rule, so this repo now holds a basic working prototype alongside the plans: the Chrome extension agent, FlyCheapo (the fictional demo airline with 8 traps), and the FastAPI backend. It runs the full demo end to end on a laptop. We keep improving it until Ideation Day, and build the full product at the 24-hour offline hackathon on 1–2 December 2026. [Run it in 2 minutes ↓](#run-the-prototype)
 
 | | |
 |---|---|
@@ -79,11 +79,13 @@ Track 2 asks for browser-based agents that go beyond browsing and search, and ma
 
 ## How it works
 
-**Your browser** (Chrome extension: content script, rule engine, React overlay) → **Amazon API Gateway → AWS Lambda** (FastAPI) → **Amazon Bedrock** (AI checks) · **Amazon DynamoDB** (Price Ledger, Fairness Scores) · **Amazon S3** (evidence) · **ElevenLabs** (voice)
+**Your browser** (Chrome extension: content script, rule engine, overlay) → **FastAPI backend** (on the laptop, or any free Python host) → **Claude API** (AI checks) · **SQLite** (Price Ledger, Fairness Scores) · **local evidence folder** · **ElevenLabs** (voice)
+
+We got no cloud credits, so nothing here needs a paid cloud account. The AWS Lambda template ([backend/template.yaml](backend/template.yaml)) stays as an option for scaling up later.
 
 1. **Capture:** the extension reads each checkout step: prices, checkboxes, buttons, timers and how they look. It skips payment and personal fields.
 2. **Detect:** a JavaScript rule engine flags obvious traps in milliseconds: pre-ticked paid boxes, late fees, resetting timers, hidden skip links.
-3. **Check:** for subtle cases such as guilt-trip wording or a confusing checkbox, a short text snippet goes to Amazon Bedrock through API Gateway and Lambda.
+3. **Check:** for subtle cases such as guilt-trip wording or a confusing checkbox, a short text snippet goes to Claude through our backend.
 4. **Act:** the overlay explains each trick in plain words. You tap "Fix it" and the agent undoes the ones you approve.
 5. **Verify:** the agent re-reads the site's own total, records the saving in the Price Ledger, and ElevenLabs reads out the result.
 
@@ -95,11 +97,11 @@ Full technical blueprint: [docs/03-architecture.md](docs/03-architecture.md) · 
 |---|---|---|
 | Frontend / agent | Chrome Extension (Manifest V3), MutationObserver, shadow-DOM overlay. The prototype is plain JavaScript with no build step; we move it to TypeScript + React on hack day | Runs inside the user's own browser, so sites can't block it as a bot |
 | Detection rules | JavaScript heuristics: pre-ticked inputs, timer resets, price jumps, hidden text | Fast, free and works offline for the common traps |
-| AI / ML | Claude on Amazon Bedrock (prototype default: Claude Opus 5.5, set by `BEDROCK_MODEL_ID`) | Reads button wording (and, later, screenshots) to catch guilt-trips and double negatives |
-| Backend | FastAPI (Python) on AWS Lambda + API Gateway | Serverless and near-zero cost at hackathon scale |
-| Database / storage | Amazon DynamoDB, Amazon S3 | Price Ledger and site Fairness Scores; evidence screenshots |
+| AI / ML | Claude through the Claude API (default Claude Opus 5.5, set by `CLAUDE_MODEL`); Amazon Bedrock optional; a local fallback when neither is set up | Reads button wording (and, later, screenshots) to catch guilt-trips and double negatives |
+| Backend | FastAPI (Python), run on a laptop or any free Python host | No cloud account or credits needed |
+| Database / storage | SQLite file, local evidence folder | Price Ledger and site Fairness Scores; evidence screenshots. Zero setup |
 | Voice | ElevenLabs text-to-speech | Spoken warnings in English and Hindi |
-| Hosting | AWS Amplify (demo site in React + Vite) | One-step deploy of the FlyCheapo demo site |
+| Hosting | GitHub Pages | Free hosting for the FlyCheapo demo site |
 | Hardware | None | Runs on any laptop with Chrome |
 
 ## Run the prototype
@@ -126,11 +128,11 @@ cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev
 cd backend && .venv/bin/uvicorn app.main:app --port 8000
 ```
 
-With AWS credentials and Bedrock access it asks Claude on Amazon Bedrock; without them it uses a small local fallback and says so in the panel. Set `ELEVENLABS_API_KEY` for spoken alerts; without it the browser's own voice reads them. Deploy to AWS with `sam build && sam deploy --guided` (see [backend/template.yaml](backend/template.yaml)), then paste the API URL into the extension's popup.
+With `ANTHROPIC_API_KEY` set it asks Claude through the Claude API (each check is one short request, so a whole hackathon costs cents). Without a key it uses a small local fallback and says so in the panel. Data goes to `backend/data/` (a SQLite file and the evidence folder). Set `ELEVENLABS_API_KEY` for spoken alerts; without it the browser's own voice reads them. To run it somewhere other than localhost, start it on any Python host and paste its URL into the extension's popup.
 
-**No extension?** Open <http://localhost:8080/demo-site/?agent=preview> to run the same agent inside the demo page, or use the hosted copy: <https://hack-abhinav.github.io/dark-pattern-buster/demo-site/?mode=traps&agent=preview>. The hosted copy can't reach a backend on your laptop, so the two AI-checked traps show as "couldn't check" there.
+**No extension?** Open <http://localhost:8080/demo-site/?agent=preview> to run the same agent inside the demo page, or use the hosted copy: <https://hack-abhinav.github.io/dark-pattern-buster/demo-site/?mode=traps&agent=preview>. The hosted copy calls the backend at `http://localhost:8000`, so run the backend on the same laptop (Chrome may ask once to allow local network access); without it, the two AI-checked traps show as "couldn't check".
 
-**Tests:** `cd backend && .venv/bin/python -m pytest` (8 tests).
+**Tests:** `cd backend && .venv/bin/python -m pytest` (10 tests).
 
 ### What the prototype does today
 
@@ -144,7 +146,7 @@ With AWS credentials and Bedrock access it asks Claude on Amazon Bedrock; withou
 | Voice alerts | ✅ English and Hindi (ElevenLabs through the backend, browser voice as fallback) |
 | Complaint draft + evidence | ✅ Draft text, anonymised ledger download, screenshot in the extension |
 | Read-only check on any site | ✅ From the extension's popup; changes nothing |
-| AWS deployment | Template ready ([backend/template.yaml](backend/template.yaml)), not yet deployed |
+| Backend without cloud credits | ✅ Claude API or local fallback, SQLite storage, local evidence; AWS template kept as an option |
 | Real-site testing, TypeScript + React port, Chrome side panel | Next, before and on hack day |
 
 ## Why it's new
@@ -181,7 +183,7 @@ Details: [docs/05-flycheapo-demo.md](docs/05-flycheapo-demo.md) · [docs/06-hack
 ## Impact, feasibility and business model
 
 - **Impact:** ₹648 saved on one ₹4,999 booking, about 13% of the advertised fare. The same engine works for food delivery, e-commerce, tickets and subscriptions.
-- **Feasibility:** proven Chrome extension APIs, one demo site, 6–8 patterns, and near-zero cost on AWS and ElevenLabs free tiers.
+- **Feasibility:** proven Chrome extension APIs, one demo site, 6–8 patterns, and near-zero cost: no cloud account, cents of Claude API use, and the ElevenLabs free tier.
 - **Business:** free for shoppers, with Pro at ₹49/month. Platforms pay for "Fair Checkout Audit" reports that support the CCPA's self-audit advisory, and a Fairness Score API.
 
 Details: [docs/07-business-and-impact.md](docs/07-business-and-impact.md)
@@ -192,7 +194,7 @@ Details: [docs/07-business-and-impact.md](docs/07-business-and-impact.md)
 |---|---|
 | [extension/](extension/) | The Chrome extension. `agent/` holds the agent: page snapshot, rule engine, Price Ledger, AI checks, Fix it, overlay |
 | [demo-site/](demo-site/) | FlyCheapo, the fictional airline with 8 switchable traps and an honest mode |
-| [backend/](backend/) | FastAPI for AWS Lambda: Bedrock checks, ElevenLabs voice, DynamoDB and S3, SAM template, tests |
+| [backend/](backend/) | FastAPI: Claude checks, ElevenLabs voice, SQLite storage, local evidence, optional AWS template, tests |
 | [docs/01-problem.md](docs/01-problem.md) | The problem, survey numbers, Indian rules and gaps in today's options |
 | [docs/02-solution.md](docs/02-solution.md) | Features, user flow, overlay design and design principles |
 | [docs/03-architecture.md](docs/03-architecture.md) | Components, data flow, data we store, privacy and sponsor tech |

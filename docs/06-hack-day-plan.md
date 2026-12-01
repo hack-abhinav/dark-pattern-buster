@@ -11,7 +11,7 @@
 **Still to prepare:**
 
 - Finish this blueprint, the pitch deck and the video pitch.
-- Set up accounts and access: AWS (with credits), Amazon Bedrock model access (approval can take time, so we ask early), ElevenLabs (pick one English and one Hindi voice) and AWS Amplify.
+- Set up accounts and access: a Claude API key (the organisers gave no AWS credits, so we dropped AWS), ElevenLabs (pick one English and one Hindi voice) and GitHub Pages.
 - Sketch FlyCheapo's four pages and the overlay panel on paper.
 - Write, in plain English, the questions the AI must answer for each pattern (see [step 4 of the page flow](03-architecture.md#what-happens-on-one-checkout-page)).
 - Agree on the page-snapshot fields and the five backend operations described in the [architecture](03-architecture.md).
@@ -23,19 +23,19 @@
 |---|---|---|
 | **1. Extension core** | Content script, page snapshot, rule engine, fix actions, verify step | 8 of 8 traps flagged on FlyCheapo, and fixes change the site's total as expected |
 | **2. Overlay and voice** | React overlay, findings list, Honest Price card, ElevenLabs voice (English and Hindi), complaint draft | The card shows ₹5,846 → ₹5,198 and the voice reads it out |
-| **3. Cloud and AI** | API Gateway, Lambda (FastAPI), Bedrock checks, DynamoDB ledger and site profiles, S3 evidence | AI flags the guilt-trip text and the trick checkbox; scores and evidence are saved |
-| **4. FlyCheapo and demo** | The demo site with 8 traps and honest mode on Amplify, test runs, backup video, pitch | The site is live, and the full demo runs cleanly three times in a row |
+| **3. Backend and AI** | FastAPI backend (no cloud credits: runs on the laptop), Claude API checks, SQLite ledger and site profiles, local evidence | AI flags the guilt-trip text and the trick checkbox; scores and evidence are saved |
+| **4. FlyCheapo and demo** | The demo site with 8 traps and honest mode on GitHub Pages, test runs, backup video, pitch | The site is live, and the full demo runs cleanly three times in a row |
 
 ## Timeline
 
 | Hours | Phase | What we'll have at the end |
 |---|---|---|
 | H0–H1 | **Kick-off** (everyone) | Accounts and keys work; snapshot format and backend operations agreed |
-| H1–H6 | **Foundations** | Snapshot + first rules · overlay shell + Honest Price card · Lambda + Bedrock "Analyse" · FlyCheapo pages 1–2 with traps 1, 2, 4 |
+| H1–H6 | **Foundations** | Snapshot + first rules · overlay shell + Honest Price card · backend + Claude "Analyse" · FlyCheapo pages 1–2 with traps 1, 2, 4 |
 | **H6** | ✔ **Checkpoint 1** | The extension reads FlyCheapo's seat page and flags the ₹349 seat in the overlay |
 | H6–H12 | **All traps** | All rules and fix actions · findings list + Fix it flow · confirm-shaming and trick-question AI checks · pages 3–4, traps 3, 5–8, honest mode |
 | **H12** | ✔ **Checkpoint 2** | All 8 traps flagged end to end, each with its CCPA name |
-| H12–H17 | **Fix and verify** | Verify step + Price Ledger · voice in English and Hindi + complaint draft · DynamoDB, Fairness Score, S3 evidence · FlyCheapo deployed on Amplify |
+| H12–H17 | **Fix and verify** | Verify step + Price Ledger · voice in English and Hindi + complaint draft · SQLite ledger, Fairness Score, local evidence · FlyCheapo live on GitHub Pages |
 | **H17** | ✔ **Checkpoint 3** | Full demo run: ₹5,846 → ₹5,198, confirmed by the site's own total, with voice |
 | H17–H21 | **Harden** | Zero findings in honest mode · read-only check on a real site · speed fixes · backup demo video recorded |
 | **H21** | ✔ **Feature freeze** | No new features after this point |
@@ -57,7 +57,7 @@
 
 | Risk | Fallback |
 |---|---|
-| Bedrock access is late or slow | Rules alone still catch 6 of the 8 traps; AI-only findings show as "couldn't check"; AI verdicts are cached for repeat runs |
+| No Claude API key, or the API is slow | Rules alone still catch 6 of the 8 traps; AI-only findings show as "couldn't check"; AI verdicts are cached for repeat runs |
 | Venue Wi-Fi fails | FlyCheapo also runs from a laptop; the backup demo video is ready |
 | ElevenLabs quota runs out | The demo alert clips are generated in advance; the browser's built-in voice is the last resort |
 | A real site changes or blocks us | The real-site check is read-only and optional; FlyCheapo is the main demo |
