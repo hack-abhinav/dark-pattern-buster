@@ -113,6 +113,23 @@ During checkout the ledger lives in the extension. When the checkout ends, an an
 | Ledger link | The checkout session it belongs to |
 | Expiry | Deleted automatically after 30 days |
 
+### Traveller profile
+
+The extension stores the profile in `chrome.storage.local` under `dpb:traveller`.
+
+```js
+{
+  travellers: [{ firstName, lastName, gender, dob }], // 1–4 travellers
+  email,
+  phone,
+  consentAt
+}
+```
+
+`dob` is a `YYYY-MM-DD` string. `gender` is `female`, `male`, `other`, or `prefer-not-to-say`. `consentAt` is an ISO timestamp string.
+
+During a real-price check, the look-ahead must use `travellers[0]` with the shared `email` and `phone` only when `consentAt` is set. **Delete My Details** removes the entire `dpb:traveller` key, including consent. The profile stays in the browser.
+
 ## Backend operations (planned)
 
 | Operation | Called when | Sends | Gets back |
@@ -128,7 +145,7 @@ The complaint text is filled from a fixed template with facts from the ledger: s
 ## Privacy and security
 
 - **Local first:** rules run in the browser. Only short snippets of suspicious elements leave it.
-- **Payment stays private:** payment, OTP, password and personal fields are never read, stored or sent.
+- **Payment stays private:** payment, OTP and password fields are never read, stored or sent.
 - **Secrets stay on the backend:** the Claude and ElevenLabs keys live on the server, never inside the extension.
 - **Minimal access:** the extension runs only on checkout pages the user turns it on for; no access to other tabs or history.
 - **Short memory:** evidence is private and auto-deleted after 30 days; ledger data is anonymised.

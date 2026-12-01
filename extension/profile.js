@@ -4,6 +4,7 @@ const PROFILE_KEY = 'dpb:traveller';
 const MAX_TRAVELLERS = 4;
 const TRAVELLER_FIELDS = ['firstName', 'lastName', 'gender', 'dob'];
 
+// TODO: Update both consent translations and the HTML fallback once the real-price check trigger is settled.
 const MESSAGES = {
   en: {
     title: 'Traveller Profile',
@@ -28,7 +29,7 @@ const MESSAGES = {
     email: 'Email',
     phone: 'Phone number',
     consentHeading: 'Consent',
-    consentStatement: "Dark Pattern Buster will fill these details into the airline's passenger form, only when you tap Find real price. It never fills payment details and never pays. Your details stay in this browser.",
+    consentStatement: "Dark Pattern Buster will fill these details into the airline's passenger form only when Dark Pattern Buster checks the real price for you. It never fills payment details and never pays. Your details stay in this browser.",
     consentChoice: 'I agree to save and use my details as described above.',
     save: 'Save Profile',
     deleteDetails: 'Delete My Details',
@@ -75,7 +76,7 @@ const MESSAGES = {
     email: 'ईमेल',
     phone: 'फ़ोन नंबर',
     consentHeading: 'सहमति',
-    consentStatement: 'Dark Pattern Buster यह जानकारी एयरलाइन के यात्री फ़ॉर्म में तभी भरेगा, जब आप “असली कीमत पता करें” (Find real price) पर टैप करेंगे। यह कभी भुगतान की जानकारी नहीं भरता और कभी भुगतान नहीं करता। आपकी जानकारी इसी ब्राउज़र में रहती है।',
+    consentStatement: 'Dark Pattern Buster यह जानकारी एयरलाइन के यात्री फ़ॉर्म में तभी भरेगा, जब वह आपके लिए असली कीमत की जाँच करेगा। यह कभी भुगतान की जानकारी नहीं भरता और कभी भुगतान नहीं करता। आपकी जानकारी इसी ब्राउज़र में रहती है।',
     consentChoice: 'मैं ऊपर बताए गए तरीके से अपनी जानकारी सहेजने और इस्तेमाल करने की सहमति देता हूँ।',
     save: 'प्रोफ़ाइल सहेजें',
     deleteDetails: 'मेरी जानकारी मिटाएँ',
