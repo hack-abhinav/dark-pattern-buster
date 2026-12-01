@@ -132,7 +132,7 @@ With `ANTHROPIC_API_KEY` set it asks Claude through the Claude API (each check i
 
 **No extension?** Open <http://localhost:8080/demo-site/?agent=preview> to run the same agent inside the demo page, or use the hosted copy: <https://hack-abhinav.github.io/dark-pattern-buster/demo-site/?mode=traps&agent=preview>. The hosted copy calls the backend at `http://localhost:8000`, so run the backend on the same laptop (Chrome may ask once to allow local network access); without it, the two AI-checked traps show as "couldn't check".
 
-**Tests:** `cd backend && .venv/bin/python -m pytest` (10 tests).
+**Tests:** `cd backend && .venv/bin/python -m pytest` (10 tests). The Yatra look-ahead has a browser test, `node tests/lookahead/yatra.mjs`, run from the repo root with Node.js 18+ and Chrome or Chromium 137+. It replays a local copy of Yatra and never contacts the site. Set `CHROME_BIN` if Chrome isn't in its usual place, and `HEADED=1` if headless Chrome quits mid-run.
 
 ### What the prototype does today
 
