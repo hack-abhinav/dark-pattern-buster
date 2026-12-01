@@ -286,6 +286,7 @@ def test_claude_api_engine_uses_opus_5_5(monkeypatch, cloud_wording):
     assert calls[0]["model"] == "claude-opus-5-5"
     assert r["evidence"] == "prefer paying more"
     assert "untrusted" in calls[0]["system"]
+    assert calls[0]["output_config"] == {"effort": "low"}
     assert analyse("confirm_shaming", "No, I prefer paying more than everyone else") == r
     assert len(calls) == 1
 

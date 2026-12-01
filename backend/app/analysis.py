@@ -211,6 +211,7 @@ def _claude_analyse(which: str, kind: str, text: str, element_type: str, step: O
     response = client.messages.create(
         model=model,
         max_tokens=400,
+        output_config={"effort": "low"},  # keeps replies inside the 5 s timeout
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": user}],
     )

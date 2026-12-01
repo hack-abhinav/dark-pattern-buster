@@ -106,6 +106,7 @@
     footer { padding: 7px 12px 9px; border-top: 1px solid #eef0f5; font-size: 11.5px; color: #5b6475; }
     footer b { color: #14213d; }
     .msg { font-size: 12px; color: #15803d; margin: 0 0 8px; }
+    .msg.alert { color: #92400e; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 8px 10px; }
     .bubble { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; border: 0; border-radius: 999px; padding: 10px 14px; cursor: pointer;
       background: #14213d; color: #fff; font: 700 14px/1 system-ui, sans-serif; box-shadow: 0 10px 30px rgba(20,33,61,.35); }
     .bubble span { background: #e11d48; border-radius: 999px; padding: 2px 7px; margin-left: 6px; }
@@ -389,7 +390,7 @@
         ${note}
         ${DPB.state.readOnly ? '' : `
         <div class="fixrow">
-          <button class="primary" data-fix ${sel.length && !ui.busy ? '' : 'disabled'}>${ui.busy ? 'Fixing…' : save ? `Fix it · save ${money(save)}` : sel.length ? 'Fix it' : 'Nothing to fix'}</button>
+          <button class="primary" data-fix ${sel.length && !ui.busy ? '' : 'disabled'}>${ui.busy ? 'Fixing…' : save ? `Fix it · save ${money(save)}` : sel.length ? 'Fix it' : DPB.state.priceAlert ? 'No automatic fix' : 'Nothing to fix'}</button>
           <button class="link" data-undo ${DPB.fixer.canUndo() && !ui.busy ? '' : 'disabled'}>Undo</button>
         </div>`}
       </div>
@@ -480,7 +481,7 @@
     const result = review && review.step === snap.step && options.some((o) => o.text === review.text)
       ? review : null;
     const notice = alert
-      ? `<p class="msg"><b>Unexplained increase</b><br>The total went from ${money(alert.before)} to ${money(alert.after)}.
+      ? `<p class="msg alert"><b>Unexplained increase</b><br>The total went from ${money(alert.before)} to ${money(alert.after)}.
          Visible price lines leave ${money(alert.unexplained)} of that increase unexplained.
          <button class="link" data-price-report>Download price report</button></p>`
       : '';
@@ -505,7 +506,9 @@
     const cur = current();
     const old = earlier();
     const all = cur.concat(old).filter((f) => f.status !== 'checking');
-    const fairness = DPB.fairness(all);
+    // An unexplained increase costs the shopper money, so it counts like a confirmed priced trick.
+    const alert = DPB.state.priceAlert;
+    const fairness = DPB.fairness(alert ? all.concat({ confidence: 'high', cost: alert.unexplained }) : all);
     trackChange();
     const p = prices();
     const sel = O.selectedFixes();
