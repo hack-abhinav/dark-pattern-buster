@@ -8,7 +8,7 @@
  */
 'use strict';
 
-importScripts('yatra/session.js');
+importScripts('yatra/session.js', 'lookahead/group-quotes.js');
 
 const DEFAULT_BACKEND = 'http://localhost:8000';
 
@@ -45,6 +45,11 @@ async function callBackend(msg) {
 
 async function handle(msg, sender) {
   if (msg && msg.type === 'yatra:session') return yatraSession(msg, sender);
+  let group = null;
+  if (msg?.type?.startsWith('group:') || (sender.tab?.incognito && msg?.type?.startsWith('lookahead:'))) {
+    group = await self.dpbGroupQuotes.handle(msg, sender);
+    if (group && msg.type !== 'lookahead:same-tab') return group;
+  }
   switch (msg && msg.type) {
     case 'store:get': {
       const area = msg.area === 'session' ? chrome.storage.session : chrome.storage.local;
@@ -86,7 +91,7 @@ async function handle(msg, sender) {
     case 'lookahead:alive':
       return { ok: !!(sender.tab && lookahead.jobs.has(sender.tab.id)) };
     case 'lookahead:same-tab': {
-      if (!sender.tab || !lookahead.jobs.has(sender.tab.id)) return { error: 'not a look-ahead tab' };
+      if (!sender.tab || (!group?.ok && !lookahead.jobs.has(sender.tab.id))) return { error: 'not a look-ahead tab' };
       // In the page's own world: window.open(url) loads url in this tab instead of a new one.
       await chrome.scripting.executeScript({
         target: { tabId: sender.tab.id },

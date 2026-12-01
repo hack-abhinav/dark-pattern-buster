@@ -41,6 +41,46 @@
   const SOFT_BLOCK_REASON = 'Yatra showed its "could not find the resource" page instead of results (often its bot check).';
   const action = (name) => Array.from(document.querySelectorAll(`[data-sentry-ui-action="${name}"]`)).find(visible);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+  function dateIn(value, expectedYear) {
+    const iso = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(value);
+    if (iso) return iso[0];
+    const numeric = /\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/.exec(value);
+    if (numeric) return [numeric[3], numeric[2].padStart(2, '0'), numeric[1].padStart(2, '0')].join('-');
+    const named = Array.from(value.matchAll(/\b(\d{1,2})[ \t-]+([a-z]{3,9})(?:[ \t,-]+(20\d{2}))?\b/gi))
+      .find((part) => MONTHS.includes(part[2].slice(0, 3).toLowerCase()));
+    const year = named && (named[3] || expectedYear);
+    return year ? [year, String(MONTHS.indexOf(named[2].slice(0, 3).toLowerCase()) + 1).padStart(2, '0'),
+      named[1].padStart(2, '0')].join('-') : '';
+  }
+
+  function searchDate(year) {
+    const controls = Array.from(document.querySelectorAll('input')).filter((el) =>
+      visible(el) && /\bdepart(?:ure)?\b/i.test(fieldLabel(el)));
+    for (const el of controls) {
+      const date = dateIn(el.value, year);
+      if (date) return date;
+    }
+    for (const [key, value] of new URLSearchParams(location.search)) {
+      if (/^(?:depart(?:ure)?(?:date)?|depdate|flight_depart_date)$/i.test(key)) {
+        const date = dateIn(value, year);
+        if (date) return date;
+      }
+    }
+    return '';
+  }
+
+  function partyIn(value) {
+    if (/\b[1-9]\d*\s+(?:child(?:ren)?|infants?)\b|\b(?:children|infants?)\s*[:=]\s*[1-9]/i.test(value)) return -1;
+    const match = /\b(\d{1,2})\s*(?:adults?|travell?ers?|passengers?)\b|\b(?:adults?|travell?ers?|passengers?)\s*[:=]\s*(\d{1,2})\b/i.exec(value);
+    return match ? Number(match[1] || match[2]) : null;
+  }
+
+  function visibleSearchParty() {
+    const label = leafText(/^(?:\d{1,2}\s*(?:adults?|travell?ers?|passengers?)|(?:adults?|travell?ers?|passengers?)\s*:\s*\d{1,2})(?:\b.*)?$/i);
+    return label ? partyIn(text(label.closest('button, [role="button"]') || label)) : null;
+  }
 
   // ---------------------------------------------------------------------------
   // Finding a step by its heading, and reading prices by label
@@ -96,6 +136,23 @@
   function otherFlight(heading, f) {
     const box = section(heading, (el) => !!identity(text(el)));
     return box && !mentions(text(box), f) ? identity(text(box)) : null;
+  }
+
+  function summaryIdentity(heading, ctx) {
+    const box = section(heading, (el) => !!identity(text(el)));
+    if (!box) return null;
+    const value = text(box);
+    const expected = flightKey(ctx.flight.flightNo);
+    const codes = Array.from(value.matchAll(/\b([A-Z][A-Z0-9]|[0-9][A-Z])(?:\s*[-–]\s*|\s+)(\d{1,4}(?:\s*\/\s*\d{1,4})*)\b/g));
+    const flights = [...new Set(codes.flatMap(([, airline, numbers]) =>
+      numbers.split('/').map((number) => airline + number.trim())))];
+    const firstFlight = codes[0];
+    const departure = firstFlight && TIME_RE.exec(value.slice(firstFlight.index + firstFlight[0].length))?.[0];
+    const date = dateIn(value, ctx.group.date.slice(0, 4));
+    const count = partyIn(value);
+    const matches = flights[0] === expected && departure === ctx.flight.departTime &&
+      (!date || date === ctx.group.date) && (count == null || count === ctx.group.indices.length);
+    return { matches, date, count, itinerary: flights.join('/') };
   }
 
   // The amount on a label's own row: walk up until a box holds an amount; exactly one, or it isn't a row.
@@ -154,8 +211,7 @@
     return null;
   }
 
-  function listFlights() {
-    const seen = new Set();
+  function listFlights(includeDuplicates = false) {
     const out = [];
     for (const btn of buttons().filter((b) => /^view fares$/i.test(text(b)))) {
       const card = cardOf(btn);
@@ -167,37 +223,75 @@
       if (!no || !dep || !price || !price.advertised) continue;
       const flightNo = `${no[1]}-${no[2]}`;
       const id = `${flightNo}@${dep[0]}`;
-      if (seen.has(id)) continue;
-      seen.add(id);
+      const times = t.match(new RegExp(TIME_RE.source, 'g'));
+      const stops = t.match(/\b(?:non[- ]?stop|\d+\s*stops?)\b/i);
+      const groupKey = times.length >= 2 ? [id, times[1], stops?.[0].toLowerCase() || ''].join('|') : '';
       const airline = (card.querySelector('img[alt]') || {}).alt || '';
       out.push({
         id,
         label: `${airline.replace(/\s*logo$/i, '')} ${flightNo} · ${dep[0]}`.trim(),
         flightNo,
         departTime: dep[0],
+        groupKey,
         advertised: price.advertised,
         el: card,
         priceEl: price.priceEl,
         button: btn
       });
     }
-    return out;
+    if (includeDuplicates) return out;
+    const unique = new Map();
+    for (const flight of out) {
+      const first = unique.get(flight.id);
+      if (!first) unique.set(flight.id, flight);
+      else if (first.groupKey === flight.groupKey) first.groupKey = '';
+    }
+    return [...unique.values()];
   }
 
   async function runResults(ctx) {
     const f = ctx.flight;
     await ctx.step('Search');
-    const card = await ctx.waitFor(() => (softBlocked() ? 'blocked' : listFlights().find((c) => c.id === f.id)), 45000);
+    const card = await ctx.waitFor(() => {
+      if (softBlocked()) return 'blocked';
+      if (!ctx.group) return listFlights().find((c) => c.id === f.id);
+      const matches = listFlights(true).filter((c) => c.groupKey === f.groupKey);
+      return matches.length === 1 ? matches[0] : null;
+    }, ctx.group ? 15000 : 45000);
     if (card === 'blocked') return ctx.stop('needs_user', SOFT_BLOCK_REASON);
-    if (!card) return ctx.stop('failed', `${f.label || f.flightNo} is no longer in the results.`);
+    if (!card) return ctx.stop(ctx.group ? 'needs_user' : 'failed', ctx.group
+      ? f.flightNo + ' at ' + f.departTime + ' is missing. Search for ' + ctx.group.indices.length +
+        ' adults on ' + ctx.group.date + ', then resume.'
+      : (f.label || f.flightNo) + ' is no longer in the results.');
+    if (ctx.group) {
+      const count = visibleSearchParty();
+      const date = searchDate(ctx.group.date.slice(0, 4));
+      if ((count != null && count !== ctx.group.indices.length) || (date && date !== ctx.group.date)) {
+        return ctx.stop('needs_user', 'Set Yatra to ' + ctx.group.indices.length +
+          ' adults and departure ' + ctx.group.date + ', search again, then resume from the comparison.');
+      }
+      ctx.memo.groupDate = date === ctx.group.date;
+      ctx.memo.groupCount = count;
+    }
     await ctx.keepInThisTab();
-    await ctx.click(card.button);
+    const openModal = ctx.group && Array.from(document.querySelectorAll('.fare-modal-in')).some(visible);
+    if (!openModal) await ctx.click(card.button);
     await ctx.step('Fare options');
     const modal = await ctx.waitFor('.fare-modal-in', 15000);
     const book = modal && (await ctx.waitFor(() => buttonText(/^book now$/i, modal), 10000));
-    if (!book) return ctx.stop('failed', 'The fare options did not open.');
+    if (!book) return ctx.stop(ctx.group ? 'needs_user' : 'failed', 'Open the fare options for the selected flight, then resume.');
     // The fare Yatra highlights by default (the one advertised on the card) stays selected.
     const fare = modal.querySelector('button[aria-pressed="true"]');
+    if (ctx.group) {
+      const selected = fare && U.stripMoney(text(fare)).replace(/\s+/g, ' ').trim();
+      if (!selected || selected.length > 80) {
+        return ctx.stop('needs_user', 'Select a visible fare option for the chosen flight, then resume before selecting Book Now.');
+      }
+      if (ctx.group.fare && selected !== ctx.group.fare) {
+        return ctx.stop('needs_user', 'Select the same fare option as Together (' + ctx.group.fare + '), then resume.');
+      }
+      ctx.memo.groupFare = selected;
+    }
     ctx.memo.fare = fare ? U.short(U.stripMoney(text(fare)).split(' ').slice(0, 3).join(' '), 30) : '';
     await ctx.step('Fare options');
     await ctx.click(book);
@@ -282,17 +376,44 @@
     return { total, lines };
   }
 
+  function readGroupGateway(ctx) {
+    const summary = summaryIdentity(/^booking summary$/i, ctx);
+    const itinerary = summary?.itinerary;
+    if (!summary?.matches || (ctx.group.itinerary && ctx.group.itinerary !== itinerary) ||
+        (ctx.memo.groupItinerary && ctx.memo.groupItinerary !== itinerary) ||
+        (!summary.date && !ctx.memo.groupDate) ||
+        !ctx.memo.groupProfilesVerified || !ctx.memo.groupFare) return {};
+
+    const box = paymentDetails();
+    if (!box) return {};
+    const label = leafText(/^you pay(?:\s*:|\s*(?:₹|INR|Rs\.?))?$/i, box) ||
+      leafText(/^you pay\s*:?\s*(?:₹|INR|Rs\.?)\s*[\d,.]+$/i, box);
+    for (let row = label, depth = 0; row && row !== box && depth < 4; row = row.parentElement, depth++) {
+      const value = text(row);
+      const amounts = U.amounts(value);
+      if (amounts.length > 1) break;
+      if (amounts.length === 1 && amounts[0] > 0 && /^you pay\s*:?\s*(?:₹|INR|Rs\.?)\s*[\d,.]+$/i.test(value)) {
+        return { total: amounts[0], quote: {
+          count: ctx.group.indices.length, date: ctx.group.date, flight: ctx.flight.id,
+          fare: ctx.memo.groupFare, itinerary, currency: 'INR'
+        } };
+      }
+    }
+    return {};
+  }
+
   // Read the gateway until two reads 700 ms apart agree, so a total still loading is never reported.
   async function settledGateway(ctx) {
+    const readPrice = ctx.group ? readGroupGateway : readGateway;
     let last = '';
     for (let i = 0; i < 20; i++) {
-      const read = readGateway(ctx);
+      const read = readPrice(ctx);
       const sig = JSON.stringify(read);
       if (read.total && sig === last) return read;
       last = sig;
       await sleep(700);
     }
-    return readGateway(ctx);
+    return ctx.group ? {} : readPrice(ctx);
   }
 
   function rememberExtras(ctx) {
@@ -318,6 +439,8 @@
 
   // A form field by its visible label ("Email Address *"), for when placeholders change.
   const TEXT_INPUT = 'input:not([type]), input[type="text"]';
+  const fieldLabel = (el) => [el.getAttribute('aria-label'), el.placeholder, ...Array.from(el.labels || [], text)]
+    .filter(Boolean).join(' ');
   function field(label, types) {
     const el = leafText(label);
     if (!el) return null;
@@ -391,6 +514,91 @@
     return ctx.click(cont);
   }
 
+  const NAME_FIRST = /\bfirst name\b/i;
+  const NAME_LAST = /\blast name\b/i;
+  const BIRTH_DATE = /\b(?:date of birth|birth date|dob)\b/i;
+  const editable = (el) => visible(el) && !el.disabled && !el.readOnly;
+  const nameKey = (name) => String(name).trim().toLowerCase().replace(/\s+/g, ' ');
+  const genderChecked = (el) => (el.control || el.querySelector('input[type="radio"]'))?.checked ||
+    el.getAttribute('aria-checked') === 'true';
+
+  function groupPassengerForms(ctx) {
+    const names = (re, root = document) => Array.from(root.querySelectorAll(TEXT_INPUT))
+      .filter((el) => editable(el) && re.test(fieldLabel(el)));
+    const firstNames = names(NAME_FIRST);
+    if (firstNames.length !== ctx.profiles.length || names(NAME_LAST).length !== firstNames.length) return null;
+    const forms = firstNames.map((first, i) => {
+      const profile = ctx.profiles[i];
+      for (let box = first.parentElement; box && box !== document.body; box = box.parentElement) {
+        if (names(NAME_FIRST, box).length > 1) break;
+        const last = names(NAME_LAST, box)[0];
+        const genders = Array.from(box.querySelectorAll('[role="radio"], label:has(input[type="radio"]), input[type="radio"] + label'))
+          .filter(visible);
+        const gender = genders.find((el) => nameKey(el.getAttribute('aria-label') || text(el)) === profile.gender);
+        if (last && gender) {
+          const dob = Array.from(box.querySelectorAll('input')).find((el) => editable(el) && BIRTH_DATE.test(fieldLabel(el)));
+          const birth = !dob || dob.type === 'date' ? profile.dob :
+            /dd\/mm\/yyyy/i.test(dob.placeholder) ? profile.dob.split('-').reverse().join('/') : '';
+          if (dob && !birth) break;
+          return { profile, first, last, gender, dob, birth };
+        }
+      }
+      return null;
+    });
+    return forms.includes(null) || new Set(forms.map((form) => form.last)).size !== firstNames.length ? null : forms;
+  }
+
+  async function fillGroupPassengers(ctx) {
+    const forms = ctx.memo.groupDate && ctx.memo.groupItinerary && groupPassengerForms(ctx);
+    const contacts = (type) => Array.from(document.querySelectorAll('input[type="' + type + '"]')).filter(editable);
+    const [typedEmail, ...otherEmails] = contacts('email');
+    const [typedPhone, ...otherPhones] = contacts('tel');
+    const email = typedEmail || field(/^email( address)?\s*\*?$/i, TEXT_INPUT);
+    const phone = typedPhone || field(/^(phone|mobile)( number)?\s*\*?$/i, TEXT_INPUT + ', input[type="number"]');
+    const cont = action('checkout.components.PassengerDetails.PassengerDetails.b6') ||
+      scopedButton(/^contact details$/i, /^continue$/i);
+    if (!forms || !email || !editable(email) || otherEmails.length || !phone || !editable(phone) ||
+        otherPhones.length || email === phone || !cont) {
+      return ctx.stop('needs_user', 'Check the traveller count and enter the selected travellers in order. '
+        + 'If Yatra shows a name review, pause there and resume the quote.');
+    }
+
+    const lead = ctx.profiles[0];
+    const code = lead.countryCode.replace(/\D/g, '');
+    let local = lead.phone.replace(/\D/g, '');
+    if (local.length > 10 && local.startsWith(code)) local = local.slice(code.length);
+    const codeSelect = phone.parentElement?.parentElement?.querySelector('select');
+    if (codeSelect && Array.from(codeSelect.options).some((option) => option.value === '+' + code)) {
+      await ctx.fill(codeSelect, '+' + code);
+    }
+    await ctx.fill(email, lead.email);
+    await ctx.fill(phone, local);
+    for (const { profile, first, last, gender, dob, birth } of forms) {
+      await ctx.fill(first, [profile.firstName, profile.middleName].filter(Boolean).join(' '));
+      await ctx.fill(last, profile.lastName);
+      if (!genderChecked(gender)) await ctx.click(gender);
+      if (dob) await ctx.fill(dob, birth);
+    }
+    if (!forms.every(({ profile, first, last, gender, dob, birth }) =>
+      nameKey(first.value) === nameKey([profile.firstName, profile.middleName].filter(Boolean).join(' ')) &&
+      nameKey(last.value) === nameKey(profile.lastName) && genderChecked(gender) && (!dob || dob.value === birth))) {
+      return ctx.stop('needs_user', 'Yatra did not keep the selected traveller details. Review the form and resume at the name review.');
+    }
+    ctx.memo.groupProfilesVerified = true;
+    await ctx.step('Passenger details');
+    return ctx.click(cont);
+  }
+
+  function reviewHasProfiles(review, profiles) {
+    const displayed = Array.from(review.querySelectorAll('*')).filter((el) => !el.childElementCount && visible(el)).map((el) => nameKey(text(el)));
+    const counts = new Map();
+    for (const p of profiles) {
+      const name = nameKey([p.firstName, p.middleName, p.lastName].filter(Boolean).join(' '));
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    return [...counts].every(([name, count]) => displayed.filter((label) => label === name).length === count);
+  }
+
   // Click the way forward, if a person could. When something covers it, decline Yatra's seat
   // suggestion ("Let Me Choose"); never "Confirm Seats". Otherwise wait for the page to clear.
   async function goForward(ctx, el, stepName) {
@@ -412,6 +620,9 @@
     if (isPaymentGateway()) {
       await ctx.step('Payment');
       const read = await settledGateway(ctx);
+      if (ctx.group && !read.total) {
+        return ctx.stop('failed', 'Could not confirm the same flight, fare and travellers with a stable INR You Pay amount.');
+      }
       if (!read.total) return ctx.stop('failed', 'Reached the payment page but could not read "You Pay".');
       const other = otherFlight(/^booking summary$/i, ctx.flight);
       if (other) {
@@ -424,6 +635,7 @@
 
     const fareChange = action('checkout.components.FareChangeNotification.b2');
     if (fareChange) {
+      if (ctx.group) return ctx.stop('needs_user', 'Yatra changed the price. Review it in the quote tab, then resume.');
       ctx.memo.fareChanged = true;
       await ctx.click(fareChange); // accept the new fare: the result shows it
       return 'clicked';
@@ -433,6 +645,13 @@
     if (review) {
       const confirm = buttonText(/^confirm$/i, review);
       if (confirm) {
+        if (ctx.group && !ctx.memo.groupProfilesVerified) {
+          if (!ctx.memo.groupDate || !ctx.memo.groupItinerary || ctx.memo.groupCount !== ctx.profiles.length ||
+              !reviewHasProfiles(review, ctx.profiles)) {
+            return ctx.stop('failed', 'Could not confirm the selected travellers in Yatra’s name review.');
+          }
+          ctx.memo.groupProfilesVerified = true;
+        }
         await ctx.step('Review names');
         await ctx.click(confirm);
         return 'clicked';
@@ -446,6 +665,10 @@
     }
 
     const firstName = firstNameField();
+    if (ctx.group && firstName) {
+      await fillGroupPassengers(ctx);
+      return ctx.stopped ? 'done' : 'clicked';
+    }
     if (firstName && !firstName.value) {
       await fillPassenger(ctx, firstName);
       return ctx.stopped ? 'done' : 'clicked';
@@ -455,6 +678,16 @@
 
     const stage1 = action('checkout.stage1.continue_desktop') || scopedButton(/^your trip details$/i, /^continue$/i);
     if (stage1) {
+      if (ctx.group) {
+        const summary = summaryIdentity(/^your trip details$/i, ctx);
+        if (!summary?.matches || (ctx.group.itinerary && ctx.group.itinerary !== summary.itinerary)) {
+          return ctx.stop('failed', 'The itinerary in Your Trip Details could not be matched to the selected flight.');
+        }
+        ctx.memo.groupDate ||= summary.date === ctx.group.date;
+        ctx.memo.groupCount = summary.count ?? ctx.memo.groupCount;
+        ctx.memo.groupItinerary = summary.itinerary;
+        if (!ctx.memo.groupDate) return ctx.stop('failed', 'Could not confirm the departure date in Yatra.');
+      }
       const other = otherFlight(/^your trip details$/i, ctx.flight);
       if (other) {
         await ctx.stop('failed', `Checkout opened ${describe(other)}, not the flight we followed.`);
@@ -520,6 +753,7 @@
     usesProfile: true, // fills the passenger form from the saved Traveller Profile
     matches: (url) => /^https:\/\/(flight|secure)\.yatra\.com\//.test(url),
     listFlights: () => (location.host === 'flight.yatra.com' ? listFlights() : []),
+    searchDate,
     // Departure airport for delay data, from the search URL (…/trigger?…&origin=DEL&destination=BOM…).
     origin: () => {
       const q = new URLSearchParams(location.search);

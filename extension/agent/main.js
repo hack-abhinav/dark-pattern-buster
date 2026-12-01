@@ -23,6 +23,26 @@
   let handover = null;
   if (lookahead) {
     const job = await lookahead.job();
+    if (job?.group) {
+      let active = false;
+      const run = async () => {
+        if (active) return;
+        active = true;
+        try {
+          const { job: current } = await DPB.platform.send({ type: 'lookahead:job' });
+          if (current?.group) await lookahead.runWorker(current);
+        } finally {
+          active = false;
+        }
+      };
+      chrome.runtime.onMessage.addListener((message, sender, reply) => {
+        if (message?.type !== 'group:resume-worker' || sender.id !== chrome.runtime.id || active) return;
+        reply({ ok: true });
+        run();
+      });
+      if (!job.group.paused) await run();
+      return;
+    }
     if (job && !(handover = await lookahead.runWorker(job))) return;
   }
 

@@ -13,10 +13,16 @@
   //   real      data-sentry-ui-action ids, placeholders and dialogs, as on the live site
   //   labels    none of those: only the visible labels from the guest walkthrough
   //   mismatch  like real, but the gateway's Booking Summary names another flight
+  //   group     the group comparison through the same checkout with a variable passenger count
   const v = new URLSearchParams(location.search).get('v') || 'real';
   const real = v !== 'labels';
+  const group = v === 'group';
+  const adults = Number(new URLSearchParams(location.search).get('adults')) || 1;
+  const departDate = '2027-01-05';
+  const groupParams = group ? '&adults=' + adults : '';
+  const travellers = group ? ' · ' + departDate + ' · ' + adults + ' Adults' : '';
   const main = document.querySelector('main');
-  const checkout = 'https://secure.yatra.com/checkout-ui/dom2/price/?flightIdCSV=DELBOM6E2150&v=' + v;
+  const checkout = 'https://secure.yatra.com/checkout-ui/dom2/price/?flightIdCSV=DELBOM6E2150&v=' + v + groupParams;
   let seats = 0;
   let suggestion = true;
 
@@ -31,10 +37,16 @@
   const input = (type, placeholder) => '<input type="' + type + '"' + (real ? ' placeholder="' + placeholder + '"' : '') + '>';
   const filled = () => [...main.querySelectorAll('input:not([type=radio])')].every((i) => i.value.trim()) &&
     /@/.test(main.querySelector('[type=email]').value) && /^\d{10}$/.test(main.querySelector('[type=tel]').value) &&
-    (real ? !!main.querySelector('[aria-checked=true]') : !!main.querySelector(':checked'));
+    (real ? main.querySelectorAll('[aria-checked=true]').length === adults : !!main.querySelector(':checked'));
 
   function results() {
-    main.innerHTML = '<h1>Flights from New Delhi to Mumbai</h1><div class="card"><img alt="IndiGo logo">' +
+    if (group) {
+      if (document.cookie.includes('quote-session=started')) throw new Error('An earlier quote left a session cookie');
+      document.cookie = 'quote-session=started; Secure; Path=/';
+    }
+    main.innerHTML = '<h1>Flights from New Delhi to Mumbai</h1>' +
+      (group ? '<label>Departure<input type="date" value="' + departDate + '"></label><button>' + adults + ' Adults</button>' : '') +
+      '<div class="card"><img alt="IndiGo logo">' +
       '<span>IndiGo</span> <span>6E-2150</span> <span>17:10</span> → <span>00:05 +1</span> <span>1 stop</span>' +
       '<div class="price">₹9,668</div>' + button('View Fares', 'fares()') + '</div>';
   }
@@ -49,7 +61,7 @@
     let html;
     if (stage === 'trip') {
       html = '<section><h2>Your Trip Details</h2><p>Session expires in 09:59</p><p>IndiGo 6E - 2150 · DEL 17:10 → GOI</p>' +
-        '<p>IndiGo 6E - 6360 · GOI → BOM</p>' + optIn('Add Now') + go('Continue', 'insurance', 'checkout.stage1.continue_desktop') +
+        '<p>IndiGo 6E - 6360 · GOI → BOM' + travellers + '</p>' + optIn('Add Now') + go('Continue', 'insurance', 'checkout.stage1.continue_desktop') +
         '</section>' + summary();
     } else if (stage === 'insurance') {
       html = '<section><h2>Secure Your Trip</h2><b>Travel Insurance</b>' + optIn('Add Now') +
@@ -59,14 +71,18 @@
         ? '<button role="radio" aria-checked="false" onclick="this.setAttribute(\'aria-checked\',\'true\')">Male</button>' +
           '<button role="radio" aria-checked="false" onclick="this.setAttribute(\'aria-checked\',\'true\')">Female</button>'
         : '<label><input type="radio" name="gender">Male</label><label><input type="radio" name="gender">Female</label>';
+      const fields = '<label>First Name &amp; Middle Name *' + input('text', 'First Name') + '</label>' +
+        '<label>Last Name' + input('text', 'Last Name') + '</label><div><b>Gender *</b>' + gender + '</div>' +
+        (group ? '<label>Date of birth<input type="date"></label>' : '');
+      const passengers = group ? Array.from({ length: adults }, (_, i) =>
+        '<fieldset><legend>Adult ' + (i + 1) + '</legend>' + fields + '</fieldset>').join('') : fields;
       html = '<section><h2>Contact Details</h2><label>Email Address *' + input('email', 'Email Address') + '</label>' +
         '<label>Phone Number *' + input('tel', 'Phone Number') + '</label><h2>Traveller Details</h2>' +
-        '<label>First Name &amp; Middle Name *' + input('text', 'First Name') + '</label>' +
-        '<label>Last Name' + input('text', 'Last Name') + '</label><div><b>Gender *</b>' + gender + '</div>' +
+        passengers +
         button('Continue', "if (filled()) show('names')", 'checkout.components.PassengerDetails.PassengerDetails.b6') +
         '</section>' + summary();
     } else if (stage === 'names') {
-      const names = '<h2>Review Your Traveller Names</h2><p>Check the spelling</p>' + go('Confirm', 'seat1');
+      const names = '<h2>Review Your Traveller Names</h2><p>Check the spelling</p>' + go('Confirm', group ? 'extras' : 'seat1');
       html = real ? summary() + '<div role="dialog">' + names + '</div>' : '<section>' + names + '</section>' + summary();
     } else if (stage === 'seat1' || stage === 'seat2') {
       // Leg 1: a suggestion covers the page until declined. Leg 2: Yatra has already added a seat.
@@ -90,7 +106,7 @@
         go('Proceed To Pay', 'reminder') + '</section>' + summary();
       if (stage === 'reminder') {
         html += '<dialog open><h2>Protect your trip</h2>' + optIn('Yes, Secure My Trip for ₹349/traveller') +
-          button('Skip for now', "location.href = 'https://secure.yatra.com/payswift/?v=' + v + '&seats=' + seats") + '</dialog>';
+          button('Skip for now', "location.href = 'https://secure.yatra.com/payswift/?v=' + v + '&seats=' + seats + groupParams") + '</dialog>';
       }
     }
     main.innerHTML = html;
@@ -104,12 +120,12 @@
       row('(-)Promocode Discount', loaded ? 459 : null) + row('Convenience Fee', loaded ? fee : null) +
       // A reward, not a charge: "Earn ₹250 eCash", its words on either side of the amount (as on Yatra).
       (loaded ? '<div><span>Earn</span> <b>₹250</b> <span>eCash</span></div>' : '') +
-      row('You Pay', loaded ? 9669 + n - 459 + fee : null);
+      row('You Pay', loaded ? (group ? 10000 * adults + (adults === 1 ? 155 : 0) : 9669 + n - 459 + fee) : null);
     main.innerHTML = '<h1>Payment Method</h1><div role="tablist"><span role="tab">UPI</span><span role="tab">Credit Card</span></div>' +
       optIn('VIEW QR') + optIn('Pay Now') +
       '<section><h2>Bank offers</h2>' + row('You Pay', 9999) + '<p>with FlyBank cards</p></section>' +
       '<aside id="details">' + details(false) + '</aside>' +
-      '<section><h2>Booking Summary</h2><p>' + (v === 'mismatch' ? '6E-9999' : '6E-2150/6360') + ' · 17:10</p></section>';
+      '<section><h2>Booking Summary</h2><p>' + (v === 'mismatch' ? '6E-9999' : '6E-2150/6360') + ' · 17:10' + travellers + '</p></section>';
     setTimeout(() => { document.getElementById('details').innerHTML = details(true); }, 1000);
   }
 

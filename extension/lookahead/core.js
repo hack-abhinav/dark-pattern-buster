@@ -161,16 +161,18 @@
   // gender is "female" | "male" | "other" | "prefer-not-to-say"; dob is YYYY-MM-DD.
   // Only used once the user has agreed (consentAt set). Otherwise null: the adapter decides what to do
   // without one (Yatra stops at the passenger form and asks the user).
-  async function readProfile() {
+  async function readProfiles(group) {
     try {
       const got = await chrome.storage.local.get(PROFILE_KEY);
       const p = got && got[PROFILE_KEY];
       if (!p || typeof p !== 'object') return null;
       if (typeof p.consentAt !== 'string' || !p.consentAt.trim()) return null;
-      const t = Array.isArray(p.travellers) && p.travellers[0];
-      if (!t || typeof t !== 'object') return null;
+      if (group && group.profileVersion !== p.consentAt) return null;
+      if (!Array.isArray(p.travellers)) return null;
       const str = (v) => (v == null ? '' : String(v).trim());
-      return {
+      const chosen = (group ? group.indices : [0]).map((i) => p.travellers[i]);
+      if (chosen.some((t) => !t || typeof t !== 'object')) return null;
+      return chosen.map((t) => ({
         firstName: str(t.firstName),
         middleName: str(t.middleName),
         lastName: str(t.lastName),
@@ -180,7 +182,7 @@
         phone: str(p.phone).replace(/[^\d+]/g, ''),
         countryCode: str(p.countryCode) || '+91',
         nationality: str(p.nationality) || 'IN'
-      };
+      }));
     } catch (e) {
       return null;
     }
@@ -188,7 +190,7 @@
 
   // Whether a look-ahead would fill the user's saved details (so the button can say so).
   LA.hasProfile = async function () {
-    return !!(await readProfile());
+    return !!(await readProfiles());
   };
 
   function makeCtx(job) {
@@ -200,6 +202,8 @@
     const ctx = {
       flight: job.flight,
       site: job.site,
+      group: job.group,
+      profiles: null,
       memo: job.memo || {}, // kept by the background across page loads of this tab (no personal data in here)
       profile: null,
       status: null, // how stop() ended this tab: "ok" | "needs_user" | "failed"
@@ -238,6 +242,7 @@
       // Click like a user. Refuses anything that pays or confirms a booking.
       async click(el) {
         guard();
+        if (ctx.group && !(await P.send({ type: 'lookahead:alive' })).ok) throw STOPPED;
         if (!el || !el.isConnected) throw new Error('nothing to click');
         if (LA.isPayButton(el)) {
           await ctx.stop('failed', 'Stopped before a button that pays or confirms a booking.');
@@ -260,6 +265,7 @@
       // Type a value like a user: input and change events, so React/Vue forms see it. Never payment fields.
       async fill(el, value) {
         guard();
+        if (ctx.group && !(await P.send({ type: 'lookahead:alive' })).ok) throw STOPPED;
         if (!el || !el.isConnected) throw new Error('nothing to fill');
         if (isPaymentField(el)) {
           await ctx.stop('failed', 'Stopped before a payment field.');
@@ -333,7 +339,8 @@
           lines: (e.lines || []).map((l) => ({ label: U.short(l.label, 60), amount: l.amount, preselected: !!l.preselected })),
           reachedStep: job.reachedStep || '',
           // Prices at an earlier step the adapter recorded (Yatra: the passenger form), for the twin shopper.
-          checkpoint: ctx.memo.checkpoint || null
+          checkpoint: ctx.memo.checkpoint || null,
+          ...(ctx.group ? { quote: e.quote } : {})
         });
       }
     };
@@ -352,10 +359,11 @@
   // site needs them) it resolves to what the agent there should know: the flight, and the price lines the
   // site pre-selected on the way (so they're flagged and can be removed). Resolves to null otherwise.
   LA.runWorker = async function (job) {
+    if (job.group?.paused) return null;
     const ctx = makeCtx(job);
     const adapter = LA.adapterFor(location.href);
     // Listen from the start: the background may hand the tab over right after stop().
-    const handedOver = new Promise((resolve) => {
+    const handedOver = job.group ? null : new Promise((resolve) => {
       chrome.runtime.onMessage.addListener((msg) => {
         if (msg && msg.type === 'lookahead:handover') resolve(true);
       });
@@ -363,7 +371,9 @@
     const alive = setInterval(() => P.send({ type: 'lookahead:alive' }), 10000);
     try {
       if (!adapter) return await ctx.stop('failed', 'No look-ahead adapter for ' + location.host + '.');
-      ctx.profile = await readProfile();
+      ctx.profiles = await readProfiles(job.group);
+      ctx.profile = ctx.profiles?.[0] || null;
+      if (job.group && !ctx.profiles) return await ctx.stop('failed', 'The approved traveller profiles changed. Start a new comparison.');
       await ctx.waitFor('body', 1000); // runs the CAPTCHA / login check once before the adapter starts
       await adapter.run(ctx);
       // If run() returned without stopping, a navigation is on its way; the next page runs the adapter again.
@@ -371,8 +381,9 @@
     } catch (e) {
       if (e !== STOPPED) await ctx.stop('failed', 'Look-ahead error at ' + (job.reachedStep || 'start') + ': ' + U.short((e && e.message) || String(e), 120));
     } finally {
-      if (ctx.stopped) clearInterval(alive);
+      clearInterval(alive);
     }
+    if (job.group) return null;
     if (!ctx.stopped || (ctx.status !== 'ok' && ctx.status !== 'needs_user')) return null;
     await handedOver;
     return {
@@ -570,6 +581,14 @@
     const res = await P.send({ type: 'lookahead:start', site: LA.state.site, searchUrl: LA.state.searchUrl, flights: [flight] });
     if (!res || res.error) Object.assign(LA.state, { status: 'failed', current: null });
     onUpdateFn();
+  };
+
+  LA.openGroupQuote = async function (flightId) {
+    const adapter = LA.adapterFor(location.href);
+    if (location.hostname !== 'flight.yatra.com' || !adapter) return { error: 'Open a Yatra flight result first.' };
+    const card = listFlights(adapter).find((f) => f.id === flightId);
+    if (!card?.groupKey) return { error: 'This flight can no longer be identified on the results page.' };
+    return P.send({ type: 'group:open', flight: { ...publicFlight(card), groupKey: card.groupKey }, date: adapter.searchDate?.() || '' });
   };
 
   // ---------------------------------------------------------------------------

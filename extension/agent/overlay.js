@@ -662,7 +662,7 @@
       const live = la && !DPB.state.readOnly && DPB.lookahead.liveCards ? DPB.lookahead.liveCards() : [];
       for (const f of live) {
         const r = la.results[f.id];
-        if (r && r.status === 'ok') continue; // its tag already shows the real price
+        if (r && r.status === 'ok' && location.hostname !== 'flight.yatra.com') continue; // its tag already shows the real price
         if (f.priceEl && f.priceEl.isConnected && f.el) itemFor(f.el, f.priceEl).flight = f;
       }
     }
@@ -705,9 +705,27 @@
         const checking = la.current === f.id;
         const label = checking ? 'Checking…' : r ? 'Try again' : 'Real price?';
         if (spot.btn.textContent !== label) spot.btn.textContent = label;
+        spot.btn.hidden = r?.status === 'ok';
         spot.btn.disabled = checking || la.status !== 'ready';
         spot.btn.title = checking ? '' : r && r.reason ? r.reason
           : 'Take only this flight up to the payment page in a background tab and read the final price. Never pays.';
+      }
+
+      const canCompare = item.flight?.groupKey && location.hostname === 'flight.yatra.com' && !chrome.extension.inIncognitoContext;
+      if (canCompare && !spot.group) {
+        spot.group = document.createElement('button');
+        spot.group.className = 'fbtn';
+        spot.group.textContent = 'Compare group price';
+        spot.group.addEventListener('click', async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const res = await DPB.lookahead.openGroupQuote(spot.item.flight?.id);
+          if (res?.error) { flash(res.error); O.render(); }
+        });
+        spot.wrap.append(spot.group);
+      } else if (!canCompare && spot.group) {
+        spot.group.remove();
+        spot.group = null;
       }
 
       if (item.card && !spot.tag) {
