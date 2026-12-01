@@ -56,6 +56,14 @@ async function handle(msg, sender) {
       await area.set({ [msg.key]: msg.value });
       return { ok: true };
     }
+    case 'price:get':
+    case 'price:set': {
+      if (!sender.tab || sender.frameId !== 0) return {};
+      const key = 'price-check:' + sender.tab.id;
+      if (msg.type === 'price:get') return { quote: (await chrome.storage.session.get(key))[key] };
+      await chrome.storage.session.set({ [key]: msg.quote });
+      return { ok: true };
+    }
     case 'backend':
       return callBackend(msg);
     case 'open:profile':
@@ -363,6 +371,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  chrome.storage.session.remove('price-check:' + tabId).catch(() => {});
   const job = lookahead.jobs.get(tabId);
   if (job) job.finish({ status: 'failed', reason: 'The look-ahead tab was closed.' });
   const run = lookahead.run;

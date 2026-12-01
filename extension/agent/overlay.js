@@ -166,6 +166,8 @@
     .twins li { border: 0; padding: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
     .twins li b { font-variant-numeric: tabular-nums; }
     .twins li.you b { color: #e11d48; }
+    .wording-review label, .wording-review select, .wording-review p { width: 100%; }
+    .wording-review select { margin-top: 4px; }
   `;
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -464,6 +466,31 @@
     return `<p class="change">Just changed: ${parts.join(', ')}${lastChange.total != null ? ` → total ${money(lastChange.total)}` : ''}</p>`;
   }
 
+  function checkoutReviewHTML(snap) {
+    const alert = DPB.state.priceAlert;
+    const options = DPB.ai.reviewOptions(snap);
+    const review = ui.wordingReview;
+    const result = review && review.step === snap.step && options.some((o) => o.text === review.text)
+      ? review : null;
+    const notice = alert
+      ? `<p class="msg"><b>Unexplained increase</b><br>The total went from ${money(alert.before)} to ${money(alert.after)}.
+         Visible price lines leave ${money(alert.unexplained)} of that increase unexplained.
+         <button class="link" data-price-report>Download price report</button></p>`
+      : '';
+    if (!options.length || !ui.reviewOpen) {
+      return notice + (options.length ? '<button class="ghost" data-review-toggle>Review checkout wording</button>' : '');
+    }
+    return `${notice}<section class="tools wording-review">
+      <button class="ghost" data-review-toggle>Close wording review</button>
+      <label>Visible offer wording
+        <select data-review-choice>${options.map(({ text }) => `<option value="${esc(text)}"${text === ui.reviewChoice ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select>
+      </label>
+      <p>Send this label and the checkout stage for analysis.</p>
+      <button class="ghost" data-review-wording ${ui.reviewBusy ? 'disabled' : ''}>${ui.reviewBusy ? 'Checking…' : 'Check wording'}</button>
+      ${result ? `<p class="msg">${esc(result.message)}${result.evidence ? `<br>On the page: “${esc(result.evidence)}”` : ''}</p>` : ''}
+    </section>`;
+  }
+
   O.render = function () {
     if (!panel) return;
     const s = DPB.state.session;
@@ -493,6 +520,7 @@
         ${DPB.state.readOnly ? '<p class="msg" style="color:#1e3a8a"><b>Read-only check:</b> nothing on this page will be changed.</p>' : ''}
         ${ui.message ? `<p class="msg">${esc(ui.message)}</p>` : ''}
         ${heroHTML(p, lf, sel)}
+        ${checkoutReviewHTML(snap)}
 
         <h3><span>Tricks on this page (${cur.length})</span></h3>
         ${cur.length ? `<ul>${cur.map((f, i) => findingHTML(f, i + 1, true)).join('')}</ul>` : '<p class="empty">None found on this page.</p>'}
@@ -1113,8 +1141,42 @@
 
   async function onPanelClick(e) {
     if (e.target.closest('.switch')) return;
-    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead-retry],[data-profile],[data-remove],[data-line]');
+    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead-retry],[data-profile],[data-remove],[data-line],[data-review-toggle],[data-review-wording],[data-price-report]');
     if (!t) return;
+    if (t.hasAttribute('data-price-report')) {
+      const alert = DPB.state.priceAlert;
+      if (!alert) return;
+      const data = new Blob([JSON.stringify({ currency: 'INR', ...alert }, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(data);
+      download('checkout-price-report.json', url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+    if (t.hasAttribute('data-review-toggle')) {
+      ui.reviewOpen = !ui.reviewOpen;
+      return O.render();
+    }
+    if (t.hasAttribute('data-review-wording')) {
+      const snap = DPB.state.snapshot;
+      const text = panel.querySelector('[data-review-choice]').value;
+      const choice = DPB.ai.reviewOptions(snap).find((o) => o.text === text);
+      if (!choice || ui.reviewBusy) return;
+      ui.reviewChoice = text;
+      ui.reviewBusy = true;
+      ui.wordingReview = null;
+      O.render();
+      const verdict = await DPB.ai.review(choice);
+      const insufficient = verdict.pattern === 'insufficient_evidence' || verdict.confidence === 'low';
+      const message = verdict.error === 'private' ? 'Choose wording without personal or payment details.'
+        : verdict.error === 'budget' ? 'Wording review limit reached for this checkout.'
+        : verdict.error || verdict.fallback_reason ? 'AI wording review is unavailable right now.'
+        : insufficient ? 'There is not enough evidence to assess this wording.'
+        : verdict.pattern === 'none' ? 'No pressure or confusing wording found in this label.'
+        : verdict.explanation;
+      ui.wordingReview = { step: snap.step, text, message, evidence: insufficient ? null : verdict.evidence };
+      ui.reviewBusy = false;
+      return O.render();
+    }
     if (t.hasAttribute('data-remove')) return removeLine(t.getAttribute('data-remove'));
     if (t.hasAttribute('data-line')) return showLine(t.getAttribute('data-line'));
     if (t.hasAttribute('data-collapse')) return toggle(true);
@@ -1170,6 +1232,11 @@
   }
 
   function onPanelChange(e) {
+    if (e.target.hasAttribute('data-review-choice')) {
+      ui.reviewChoice = e.target.value;
+      ui.wordingReview = null;
+      return O.render();
+    }
     const id = e.target.getAttribute('data-toggle');
     if (!id) return;
     DPB.state.enabled[id] = e.target.checked;

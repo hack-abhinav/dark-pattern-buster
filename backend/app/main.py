@@ -69,7 +69,9 @@ def _looks_like_pii(text: str) -> bool:
 
 
 class AnalyseRequest(BaseModel):
-    kind: Literal["confirm_shaming", "trick_question"]
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal["confirm_shaming", "trick_question", "wording_review"]
     text: str = Field(min_length=1, max_length=400)
     element_type: str = Field(default="", max_length=20)
     step: Optional[str] = Field(default=None, max_length=40)
@@ -82,6 +84,8 @@ class AnalyseResponse(BaseModel):
     explanation: str
     checked_means: Optional[Literal["opt_in", "opt_out"]] = None
     engine: Literal["claude-api", "bedrock", "local-fallback"]
+    evidence: Optional[str] = None
+    fallback_reason: Optional[Literal["local_mode", "rate_limited", "busy", "unverified", "provider_unavailable"]] = None
 
 
 class SpeakRequest(BaseModel):
@@ -203,7 +207,17 @@ def health():
 
 @app.post("/analyse", response_model=AnalyseResponse)
 def analyse(req: AnalyseRequest):
-    return analysis.analyse(req.kind, req.text.strip(), req.element_type, req.step)
+    sensitive_reference = re.search(
+        r"\b(?:pnr|booking\s+(?:id|ref(?:erence)?)|passport(?:\s+number)?|"
+        r"aadhaar|cvv|otp)\s*[:#=]?\s*(?=[a-z0-9-]*\d)[a-z0-9-]{3,}\b",
+        req.text, re.I,
+    )
+    card_number = re.search(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)", req.text)
+    if _looks_like_pii(req.text) or sensitive_reference or card_number:
+        raise HTTPException(400, "Use visible offer wording without personal or payment details")
+    element_type = req.element_type if req.element_type in {"a", "button", "input", "checkbox", "label", "div", "span"} else ""
+    step = req.step if req.step in {"Search", "Seat", "Add-ons", "Payment", "Done"} else "Checkout"
+    return analysis.analyse(req.kind, req.text, element_type, step)
 
 
 @app.get("/site-info")

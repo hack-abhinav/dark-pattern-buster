@@ -17,7 +17,6 @@ price lines.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import shutil
@@ -73,6 +72,10 @@ def allowed_url(url: str) -> bool:
 
 class Browser:
     def __init__(self, extra_args: List[str]):
+        if os.name != "posix":
+            raise RuntimeError("Twin Shopper's Chrome pipe requires a POSIX backend host.")
+        import fcntl
+
         self.profile = tempfile.mkdtemp(prefix="dpb-twin-")
         pipe_cmd_r, self._cmd_w = os.pipe()  # Chrome reads commands on its fd 3
         self._res_r, pipe_res_w = os.pipe()  # and writes replies and events on its fd 4

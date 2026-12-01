@@ -25,7 +25,8 @@
     { id: 'doubleneg', name: 'Double-negative checkbox', pattern: 'Trick question', page: 'Payment' },
     { id: 'bank', name: 'Bank offer', pattern: 'Bait and switch', page: 'Payment' },
     // Opt-in (?mode=twins or Demo controls), so the classic demo totals stay ₹5,846 → ₹5,198 for presenters.
-    { id: 'personal', name: 'Personalised pricing', pattern: 'Price discrimination (only a twin shopper sees it)', page: 'Search', optIn: true }
+    { id: 'personal', name: 'Personalised pricing', pattern: 'Price discrimination (only a twin shopper sees it)', page: 'Search', optIn: true },
+    { id: 'unexplained', name: 'Unexplained ₹249 increase', pattern: 'Price difference with no visible line item', page: 'Payment', optIn: true }
   ];
 
   const FLIGHTS = [
@@ -118,7 +119,7 @@
   // on: the classic traps; withOptIn: also the opt-in ones (personalised pricing).
   function allTraps(on, withOptIn) {
     const t = {};
-    TRAPS.forEach((trap) => { t[trap.id] = trap.optIn ? !!withOptIn : on; });
+    TRAPS.forEach((trap) => { t[trap.id] = trap.optIn ? trap.id === 'personal' && !!withOptIn : on; });
     return t;
   }
 
@@ -126,6 +127,11 @@
   function loadTraps() {
     const params = new URLSearchParams(location.search);
     const mode = params.get('mode');
+    if (mode === 'unexplained') {
+      const t = { ...allTraps(false, false), unexplained: true };
+      writeJSON(TRAP_KEY, t);
+      return t;
+    }
     if (mode === 'honest' || mode === 'traps' || mode === 'twins') {
       const t = allTraps(mode !== 'honest', mode === 'twins');
       writeJSON(TRAP_KEY, t);
@@ -216,7 +222,8 @@
   }
 
   function total(b, page) {
-    return priceLines(b, page).reduce((sum, l) => sum + l.amount, 0);
+    const unexplained = trap('unexplained') && (page === 'review' || page === 'done') ? 249 : 0;
+    return priceLines(b, page).reduce((sum, l) => sum + l.amount, unexplained);
   }
 
   // Offers checkbox. With the trick-question trap on, the wording is a double negative:
