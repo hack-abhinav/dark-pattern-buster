@@ -1,0 +1,126 @@
+name: Refresh generated README
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.py'
+      - '**/*.js'
+      - '**/*.mjs'
+      - '**/*.cjs'
+      - '**/*.jsx'
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/*.vue'
+      - '**/*.svelte'
+      - '**/*.html'
+      - '**/*.css'
+      - '**/*.scss'
+      - '**/*.go'
+      - '**/*.rs'
+      - '**/*.java'
+      - '**/*.kt'
+      - '**/*.swift'
+      - '**/*.dart'
+      - '**/*.c'
+      - '**/*.h'
+      - '**/*.cpp'
+      - '**/*.cs'
+      - '**/*.rb'
+      - '**/*.php'
+      - '**/*.sh'
+      - '**/*.sql'
+      - '**/*.r'
+      - '**/*.ipynb'
+      - '**/*.json'
+      - '**/*.toml'
+      - '**/*.yml'
+      - '**/*.yaml'
+      - '**/*.gradle'
+      - '**/*.gradle.kts'
+      - '**/AndroidManifest.xml'
+      - '**/Dockerfile*'
+      - '**/go.mod'
+      - '**/go.sum'
+      - '**/Cargo.lock'
+      - '**/yarn.lock'
+      - '**/bun.lock*'
+      - '**/requirements*.txt'
+      - '**/PROBLEM.md'
+      - '**/PROBLEM_STATEMENT.md'
+      - 'docs/**'
+      - 'tools/readme-gen/**'
+      - '!README.md'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Commit directly to the selected branch or open a pull request.
+        type: choice
+        options: [commit, pr]
+        default: commit
+      problem-statement-path:
+        description: Optional repository-relative path to the problem statement.
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: readme-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref_type == 'branch' && github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message || '', '[skip readme]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      README_MODE: ${{ inputs.mode || 'commit' }}
+      TARGET_BRANCH: ${{ github.ref_name }}
+      BOT_NAME: github-actions[bot]
+      BOT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      COMMIT_MESSAGE: 'scribble: refresh generated README sections [skip readme]'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Check the checked-out commit
+        id: guard
+        shell: bash
+        run: |
+          message="$(git log -1 --format=%B)"
+          if [[ "$message" == *'[skip readme]'* ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Refresh README
+        id: readme
+        if: steps.guard.outputs.skip != 'true'
+        uses: ./
+        with:
+          problem-statement-path: ${{ inputs.problem-statement-path }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+      - name: Commit and push README
+        if: steps.readme.outputs.changed == 'true' && env.README_MODE == 'commit'
+        shell: bash
+        run: |
+          git add -- README.md
+          if git diff --cached --quiet -- README.md; then
+            exit 0
+          fi
+          git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" commit -m "$COMMIT_MESSAGE" -- README.md
+          git push origin "HEAD:refs/heads/$TARGET_BRANCH"
+      - name: Open README pull request
+        if: steps.readme.outputs.changed == 'true' && env.README_MODE == 'pr'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          base: ${{ github.ref_name }}
+          branch: automation/readme-${{ github.ref_name }}
+          add-paths: README.md
+          author: ${{ env.BOT_NAME }} <${{ env.BOT_EMAIL }}>
+          committer: ${{ env.BOT_NAME }} <${{ env.BOT_EMAIL }}>
+          commit-message: ${{ env.COMMIT_MESSAGE }}
+          title: 'scribble: refresh generated README sections'
+          body: Updates the README sections managed by the generator.
+          delete-branch: true
