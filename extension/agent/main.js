@@ -17,6 +17,13 @@
   if (!DPB || root.hasAttribute('data-dpb')) return;
   root.setAttribute('data-dpb', DPB.platform.isExtension ? 'extension' : 'preview');
 
+  // A tab the look-ahead opened to walk one flight to the payment page: run that, not the agent.
+  const lookahead = DPB.lookahead; // absent in the demo preview and the popup's read-only check
+  if (lookahead) {
+    const job = await lookahead.job();
+    if (job) return lookahead.runWorker(job);
+  }
+
   DPB.state.readOnly = !!window.DPB_READ_ONLY;
   DPB.state.lang = (await DPB.platform.settings()).lang;
 
@@ -45,7 +52,9 @@
     const found = DPB.rules.run(snap, DPB.state.session);
     DPB.state.findings = DPB.ai.resolve(found, rescan);
     DPB.ledger.recordFindings(DPB.state.findings);
-    DPB.state.forecast = snap.summary ? null : DPB.ledger.forecast();
+    // Results page: walk up to 3 flights to the payment page in background tabs and show their real price.
+    if (lookahead && !snap.summary && !DPB.state.readOnly) lookahead.maybeStart(rescan);
+    DPB.state.forecast = snap.summary ? null : (lookahead && lookahead.forecast()) || DPB.ledger.forecast();
     if (snap.step === 'Done') await DPB.ledger.finish();
     DPB.overlay.render();
   }
