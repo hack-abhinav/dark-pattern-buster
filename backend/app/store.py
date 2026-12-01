@@ -59,6 +59,14 @@ def _db() -> sqlite3.Connection:
             " total REAL NOT NULL, lines TEXT NOT NULL, seen_at INTEGER NOT NULL)"
         )
         _conn.execute("CREATE INDEX IF NOT EXISTS idx_lookahead_site ON lookahead_results(site)")
+        _conn.execute(
+            "CREATE TABLE IF NOT EXISTS departures (airport TEXT, day TEXT, flights TEXT NOT NULL,"
+            " fetched_at INTEGER NOT NULL, PRIMARY KEY (airport, day))"
+        )
+        _conn.execute(
+            "CREATE TABLE IF NOT EXISTS twin_results (id INTEGER PRIMARY KEY AUTOINCREMENT, site TEXT NOT NULL,"
+            " flight TEXT NOT NULL, you_total REAL, twins TEXT NOT NULL, seen_at INTEGER NOT NULL)"
+        )
         _conn.commit()
     return _conn
 
@@ -302,6 +310,39 @@ def apply_lookahead(result: dict) -> dict:
     })
     _save_profile(profile)
     return profile
+
+
+# ---------------------------------------------------------------------------
+# Delay data (OpenSky departures, one airport-day per row) and twin-shopper results
+# ---------------------------------------------------------------------------
+
+
+def get_departures(airport: str, day: str):
+    """A cached day of departures, or None if not fetched yet."""
+    with _lock:
+        row = _db().execute("SELECT flights FROM departures WHERE airport = ? AND day = ?", (airport, day)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def save_departures(airport: str, day: str, flights: List[dict]) -> None:
+    with _lock:
+        db = _db()
+        db.execute(
+            "INSERT OR REPLACE INTO departures (airport, day, flights, fetched_at) VALUES (?, ?, ?, ?)",
+            (airport, day, json.dumps(flights), int(time.time())),
+        )
+        db.commit()
+
+
+def save_twin_result(site: str, flight: str, you_total, twins: List[dict]) -> None:
+    """Prices only: the site, the flight number and each persona's total and lines. No personal data."""
+    with _lock:
+        db = _db()
+        db.execute(
+            "INSERT INTO twin_results (site, flight, you_total, twins, seen_at) VALUES (?, ?, ?, ?, ?)",
+            (site, flight, you_total, json.dumps(twins), int(time.time())),
+        )
+        db.commit()
 
 
 def _save_lines(summary: dict) -> None:

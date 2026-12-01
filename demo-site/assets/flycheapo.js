@@ -23,7 +23,9 @@
     { id: 'guilt', name: 'Guilt-trip decline', pattern: 'Confirm shaming', page: 'Add-ons' },
     { id: 'skip', name: 'Hidden skip link', pattern: 'Interface interference', page: 'Add-ons' },
     { id: 'doubleneg', name: 'Double-negative checkbox', pattern: 'Trick question', page: 'Payment' },
-    { id: 'bank', name: 'Bank offer', pattern: 'Bait and switch', page: 'Payment' }
+    { id: 'bank', name: 'Bank offer', pattern: 'Bait and switch', page: 'Payment' },
+    // Opt-in (?mode=twins or Demo controls), so the classic demo totals stay ₹5,846 → ₹5,198 for presenters.
+    { id: 'personal', name: 'Personalised pricing', pattern: 'Price discrimination (only a twin shopper sees it)', page: 'Search', optIn: true }
   ];
 
   const FLIGHTS = [
@@ -72,6 +74,7 @@
   };
 
   const TRAP_KEY = 'flycheapo:traps';
+  const SEARCHES_KEY = 'flycheapo:searches';
   const BOOKING_KEY = 'flycheapo:booking';
   const PREVIEW_KEY = 'flycheapo:agentPreview';
 
@@ -112,29 +115,59 @@
   // Trap switches
   // ---------------------------------------------------------------------------
 
-  function allTraps(on) {
+  // on: the classic traps; withOptIn: also the opt-in ones (personalised pricing).
+  function allTraps(on, withOptIn) {
     const t = {};
-    TRAPS.forEach((trap) => { t[trap.id] = on; });
+    TRAPS.forEach((trap) => { t[trap.id] = trap.optIn ? !!withOptIn : on; });
     return t;
   }
 
+  // ?mode=traps (classic traps), ?mode=twins (classic traps + personalised pricing) or ?mode=honest.
   function loadTraps() {
     const params = new URLSearchParams(location.search);
     const mode = params.get('mode');
-    if (mode === 'honest' || mode === 'traps') {
-      const t = allTraps(mode === 'traps');
+    if (mode === 'honest' || mode === 'traps' || mode === 'twins') {
+      const t = allTraps(mode !== 'honest', mode === 'twins');
       writeJSON(TRAP_KEY, t);
       return t;
     }
     const saved = readJSON(TRAP_KEY, {});
     // Keep existing honest and custom configurations when adding a new switch.
-    const allOn = Object.values(saved).every(Boolean);
-    return Object.assign(allTraps(allOn), saved);
+    const allOn = TRAPS.filter((t) => !t.optIn && t.id in saved).every((t) => saved[t.id]);
+    return Object.assign(allTraps(allOn, false), saved);
   }
 
   const traps = loadTraps();
   const trap = (id) => !!traps[id];
   const honestMode = () => TRAPS.every((t) => !traps[t.id]);
+
+  // ---------------------------------------------------------------------------
+  // Personalised pricing (trap "personal")
+  // ---------------------------------------------------------------------------
+  //
+  // The fare depends on who the site thinks you are, which no one can see from their own browser:
+  // a returning visitor (this browser has searched at least twice before) pays 8% more, and a phone
+  // pays ₹250 more. A brand-new visitor on a laptop gets the plain fare. Dark Pattern Buster's twin
+  // shopper exposes it by checking the same flight from a fresh browser and from a phone.
+
+  const RETURNING_MARKUP = 0.08;
+  const MOBILE_MARKUP = 250;
+  const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '');
+
+  // Searches this browser made before the current page load (the search page counts each visit).
+  const pastSearches = (() => {
+    const n = Number(readJSON(SEARCHES_KEY, 0)) || 0;
+    if (document.body && document.body.dataset.page === 'search') writeJSON(SEARCHES_KEY, n + 1);
+    return n;
+  })();
+
+  function fareOf(flight) {
+    let fare = flight.fare;
+    if (!trap('personal')) return fare;
+    if (pastSearches >= 2) fare = Math.round((fare * (1 + RETURNING_MARKUP)) / 10) * 10;
+    if (isMobile) fare += MOBILE_MARKUP;
+    return fare;
+  }
 
   // ---------------------------------------------------------------------------
   // Booking state (kept in localStorage so it survives page loads)
@@ -151,7 +184,7 @@
   function newBooking(flight) {
     return {
       flight: flight.id,
-      fare: flight.fare,
+      fare: fareOf(flight),
       seat: trap('seat') ? PRESELECTED_SEAT : null,
       addons: { insurance: trap('insurance'), meal: false, bag: false },
       offersChecked: false,
@@ -269,8 +302,18 @@
         <button type="button" class="dc-toggle" aria-expanded="false">Demo controls</button>
         <div class="dc-panel" hidden>
           <h2>Demo controls</h2>
+          <div class="dc-twin">
+            <b>Twin shopper demo</b>
+            <small>Turns on personalised pricing and makes this browser a returning visitor, who pays 8% more.
+              A brand-new visitor (the twin) still gets the plain fare. This browser now: ${pastSearches >= 2 ? `returning visitor (${pastSearches} searches)` : 'new visitor'}.</small>
+            <div class="dc-modes">
+              <button type="button" class="btn btn-small btn-primary" data-twin-demo>Start twin demo</button>
+              <button type="button" class="btn btn-small" data-twin-reset>Reset to a new visitor</button>
+            </div>
+          </div>
           <div class="dc-modes">
-            <button type="button" class="btn btn-small" data-mode="traps">All ${TRAPS.length} traps</button>
+            <button type="button" class="btn btn-small" data-mode="traps">All ${TRAPS.filter((t) => !t.optIn).length} traps</button>
+            <button type="button" class="btn btn-small" data-mode="twins">+ Personalised pricing</button>
             <button type="button" class="btn btn-small" data-mode="honest">Honest mode</button>
           </div>
           <div class="dc-list">${rows}</div>
@@ -291,9 +334,25 @@
       toggle.setAttribute('aria-expanded', String(!panel.hidden));
     });
     $$('[data-mode]').forEach((btn) => btn.addEventListener('click', () => {
-      const on = btn.dataset.mode === 'traps';
-      $$('[data-trap]').forEach((box) => { box.checked = on; });
+      const mode = btn.dataset.mode;
+      $$('[data-trap]').forEach((box) => {
+        const trap = TRAPS.find((t) => t.id === box.dataset.trap);
+        box.checked = trap && trap.optIn ? mode === 'twins' : mode !== 'honest';
+      });
     }));
+    // One click for the evaluator demo: classic traps + personalised pricing, and this browser counts as a
+    // returning visitor. The twin opens the same ?mode=twins link in a fresh browser, so it's a new visitor.
+    $('[data-twin-demo]').addEventListener('click', () => {
+      writeJSON(TRAP_KEY, allTraps(true, true));
+      writeJSON(SEARCHES_KEY, 2);
+      localStorage.removeItem(BOOKING_KEY);
+      location.href = 'index.html?mode=twins';
+    });
+    $('[data-twin-reset]').addEventListener('click', () => {
+      writeJSON(SEARCHES_KEY, 0);
+      localStorage.removeItem(BOOKING_KEY);
+      location.href = 'index.html';
+    });
     $('[data-apply]').addEventListener('click', () => {
       const t = {};
       $$('[data-trap]').forEach((box) => { t[box.dataset.trap] = box.checked; });
@@ -323,7 +382,7 @@
     const tag = f.tag ? `<span class="badge">${f.tag}</span>` : '';
     const priceSub = trap('fee')
       ? '<div class="sub">per adult</div>'
-      : `<div class="sub">+ ${rupee(FEE)} convenience fee</div><div class="sub">${rupee(f.fare + FEE)} total</div>`;
+      : `<div class="sub">+ ${rupee(FEE)} convenience fee</div><div class="sub">${rupee(fareOf(f) + FEE)} total</div>`;
     return `
       <li class="flight-card" id="flight-${f.id.replace(/\s/g, '').toLowerCase()}" data-flight-number="${f.id}"
         data-departure-time="${f.dep}" data-mins="${f.mins}">
@@ -334,7 +393,7 @@
             <div class="dur">${f.dur}<i></i><span>Non-stop</span></div>
             <div class="arr"><b>${f.arr}</b><span>DEL</span></div>
           </div>
-          <div class="price"><span class="fare-type">Saver</span><div class="fare">${rupee(f.fare)}</div>${priceSub}</div>
+          <div class="price"><span class="fare-type">Saver</span><div class="fare">${rupee(fareOf(f))}</div>${priceSub}</div>
           <button type="button" class="btn btn-primary" data-flight="${f.id}">Select</button>
         </div>
         <div class="fc-foot">

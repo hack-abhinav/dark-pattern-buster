@@ -107,8 +107,21 @@
     return null;
   }
 
+  // Rewards and "you save" notes sit in the price boxes but don't change what you pay ("Earn ₹250 eCash",
+  // "Promo FREEFLY saves ₹459", cashback, points). Their words can be split over nodes ("Earn" / "eCash").
+  const NOT_A_CHARGE_RE = /\b(earn(s|ed)?|e-?cash|cash ?back|rewards?|points?|miles|coins?|you (will )?save|saves?|savings?)\b/i;
+
   // Every labelled amount in a price box: [{ label, amount }]. Discounts come out negative.
   function boxLines(box) {
+    const lines = rawBoxLines(box);
+    // A reward's amount is read once per text node: drop each piece, and any line sharing a reward's amount
+    // right next to it ("Earn ₹250" then "eCash ₹250").
+    return lines.filter((l, i) => !NOT_A_CHARGE_RE.test(l.label) &&
+      !((lines[i - 1] && NOT_A_CHARGE_RE.test(lines[i - 1].label) && lines[i - 1].amount === l.amount) ||
+        (lines[i + 1] && NOT_A_CHARGE_RE.test(lines[i + 1].label) && lines[i + 1].amount === l.amount)));
+  }
+
+  function rawBoxLines(box) {
     const out = [];
     const seen = new Set();
     const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
@@ -258,7 +271,9 @@
       for (let i = 0; i < 3 && row && !U.amounts(text(row)).length; i++) row = row.parentElement;
       total = row ? U.amounts(text(row)).pop() : null;
     }
-    lines = lines.filter((l) => !/you pay|total/i.test(l.label));
+    // Drop only the final total ("You Pay", "Total Amount"), not lines like "Total Flight Price ₹10,082",
+    // which is the fare itself and belongs in the price breakup.
+    lines = lines.filter((l) => !/^you pay\b/i.test(l.label) && !/^(grand )?total( amount| payable)?$/i.test(l.label.trim()));
     // Extras the checkout listed before payment; some gateways fold them into "Total Flight Price".
     for (const extra of ctx.memo.extras || []) {
       if (!lines.some((l) => U.key(l.label) === U.key(extra.label))) lines.push({ label: extra.label + ' (in flight price)', amount: extra.amount, preselected: true });
@@ -317,11 +332,25 @@
   const byPlaceholder = (re) => Array.from(document.querySelectorAll('input')).find((i) => visible(i) && re.test(i.placeholder || ''));
   const firstNameField = () => byPlaceholder(/first name/i) || field(/^first name(\s*(&|and)\s*middle name)?\s*\*?$/i, TEXT_INPUT);
 
+  // The Fare Summary at the passenger form, before seats, meals or other extras: what a fresh "twin"
+  // browser (no traveller details) can also reach, so twin and user are compared at the same point.
+  // Prices only, read before anything is typed.
+  function passengerCheckpoint() {
+    const lines = fareSummaryLines();
+    const totalLine = lines.find((l) => /^total amount\b/i.test(l.label));
+    const rest = lines.filter((l) => l !== totalLine && !/total/i.test(l.label));
+    const total = totalLine ? Math.abs(totalLine.amount) : rest.reduce((s, l) => s + l.amount, 0);
+    return total > 0 ? { step: 'Passenger form', total, lines: rest.map((l) => ({ label: l.label, amount: l.amount })) } : null;
+  }
+
   // Passenger form, guest checkout.
   async function fillPassenger(ctx, firstName) {
+    const checkpoint = passengerCheckpoint();
+    if (checkpoint) ctx.memo.checkpoint = checkpoint;
     const p = ctx.profile;
     if (!p || !p.firstName || !p.email || !p.phone) {
-      return ctx.stop('needs_user', 'No saved traveller profile (name, email and phone are needed). Fill the form in this tab, or save a profile first.');
+      return ctx.stop('needs_user', 'No saved traveller profile (name, email and phone are needed). Fill the form in this tab, or save a profile first.',
+        checkpoint ? { total: checkpoint.total, lines: checkpoint.lines } : undefined);
     }
     const gender = /^(m|male|man)$/.test(p.gender) ? 'Male' : /^(f|female|woman)$/.test(p.gender) ? 'Female' : '';
     // Yatra only offers Male / Female. For "other" or "prefer-not-to-say" we don't guess: the user picks.
@@ -491,6 +520,17 @@
     usesProfile: true, // fills the passenger form from the saved Traveller Profile
     matches: (url) => /^https:\/\/(flight|secure)\.yatra\.com\//.test(url),
     listFlights: () => (location.host === 'flight.yatra.com' ? listFlights() : []),
+    // Departure airport for delay data, from the search URL (…/trigger?…&origin=DEL&destination=BOM…).
+    origin: () => {
+      const q = new URLSearchParams(location.search);
+      const code = (q.get('origin') || q.get('from') || '').trim().toUpperCase();
+      return /^[A-Z]{3}$/.test(code) ? code : '';
+    },
+    destination: () => {
+      const q = new URLSearchParams(location.search);
+      const code = (q.get('destination') || q.get('to') || '').trim().toUpperCase();
+      return /^[A-Z]{3}$/.test(code) ? code : '';
+    },
     run: (ctx) => (location.host === 'flight.yatra.com' ? runResults(ctx) : runCheckout(ctx))
   };
   LA.adapters['flight.yatra.com'] = adapter;

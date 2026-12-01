@@ -26,7 +26,7 @@ The payment form is fake: pressing Pay only shows a "Demo only, no payment taken
 
 Each result has a stable card ID, flight number and departure time. For example, `#flight-fc214` carries `data-flight-number="FC 214"` and `data-departure-time="06:10"`. The Select button is inside that card.
 
-## The 9 traps
+## The 10 traps
 
 | # | Trap | Page | What the user sees | CCPA pattern | How the agent catches it | What "Fix it" does | Effect on price |
 |---|---|---|---|---|---|---|---|
@@ -39,6 +39,7 @@ Each result has a stable card ID, flight number and departure time. For example,
 | 7 | Hidden skip link | Add-ons | A tiny grey "skip" next to a big orange "Add & continue" | Interface interference | Size and contrast check against the main button | Shows skip as a clear button | ₹0 |
 | 8 | Double-negative checkbox | Payment | "Uncheck this box if you do not want to not receive offers" | Trick question | Negation count, then AI works out the meaning | Rewrites it plainly and sets it to "No offers" | ₹0 |
 | 9 | Bank offer | Payment | Selecting “FlyBank card: ₹500 off” also raises the convenience fee from ₹199 to ₹449 | Bait and switch | Manual check: compare fee and total before and after selection | Manual toggle | Saves ₹250 with this trap on, ₹500 with it off |
+| 10 | Personalised pricing (opt-in: `?mode=twins`) | Search | Nothing: a returning visitor (2+ earlier searches in this browser) sees fares 8% higher, a phone ₹250 higher | Price discrimination (not one of the CCPA's 13) | Only the twin shopper: fresh browsers on the backend check the same flight as a new visitor and on a phone | None: it reports the gap and what differs | FC 214: ₹5,599 for you vs ₹5,198 for a new visitor, without pre-ticked extras |
 
 ## Expected totals (our acceptance check)
 
@@ -64,7 +65,21 @@ On a second visit, the agent already knows FlyCheapo adds a ₹199 fee at paymen
 ## Honest mode and trap switches
 
 - **Honest mode** shows the ₹199 fee from search onward. Add-ons start unticked, and FlyBank gives the full ₹500 discount.
-- **Demo controls** lets you toggle each of the 9 traps independently. With only Bank offer enabled, the fee is visible from search and increases only when you select FlyBank at payment.
+- **Twins mode** (`?mode=twins`, or **+ Personalised pricing** in Demo controls) adds trap 10. It is off by default so the totals above stay the same for presenters, who are always returning visitors.
+
+## Twin shopper demo (about 1 minute)
+
+Needs the backend running and the extension loaded.
+
+1. Open FlyCheapo, then **Demo controls → Start twin demo**. This turns on personalised pricing and makes this browser a returning visitor. FC 214 now shows ₹5,400 instead of ₹4,999, and nothing on the page says why.
+2. Tap **Real price?** under FC 214. The agent takes it to the payment page: ₹6,247, or ₹5,599 without the pre-ticked seat and insurance.
+3. Within about 15 seconds the panel says **"You're being charged ₹401 more than a new visitor"**: you ₹5,599, a new visitor on a laptop ₹5,198, a new visitor on a phone ₹5,448. "What differs: Base fare is ₹5,400 for you, laptop ₹4,999, phone ₹5,249."
+4. To show there's no false alarm: **Demo controls → Reset to a new visitor**, then check FC 214 again. You now pay the same ₹5,198 as the new-visitor twin. Only the phone twin pays more (₹250 phone markup), so the panel says "You pay ₹250 less than a twin. No sign you're being charged extra." For a fully clean "No personal pricing found", use **Honest mode** instead.
+
+What to say: the twins are two throwaway Chrome browsers on this laptop, a brand-new visitor and a phone, that walk the same flight to the payment page. A browser agent working in your own browser carries your cookies and history, so it can't see the price a new visitor would get.
+
+Checked by `tests/twins/flycheapo_e2e.py --button`.
+- **Demo controls** lets you toggle each of the 10 traps independently. With only Bank offer enabled, the fee is visible from search and increases only when you select FlyBank at payment.
 
 ## Build notes
 

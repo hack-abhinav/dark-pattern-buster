@@ -111,6 +111,99 @@
     return result;
   };
 
+  // ---------------------------------------------------------------------------
+  // One price line: where it is on the page, and how to take it off ("Remove" in the panel's list)
+  // ---------------------------------------------------------------------------
+
+  const REMOVE_RE = /^(remove|delete|drop|undo|cancel|[×✕x✖]|remove (it|this|insurance|item)|don'?t (add|want)\b.*|no,? (thanks|thank you|i don'?t)\b.*|skip(?: for now)?|not now)$/i;
+  const ADDED_RE = /^(added|selected|✓|✔)\b/i; // a toggle that now shows it's on (clicking it again turns it off)
+
+  function controlText(el) {
+    return ((el.innerText || el.value || el.getAttribute('aria-label') || '').trim()).replace(/\s+/g, ' ');
+  }
+
+  function buttonsIn(box) {
+    return Array.from(box.querySelectorAll('button, [role="button"], a[href], input[type="button"]'))
+      .filter((b) => !U.isOurs(b) && U.visible(b) && safe(b));
+  }
+
+  // { show: element to scroll to, remove: { kind, el, label, prev? } | null, where: "Add Now · Secure Your Trip" }
+  F.lineActions = function (line) {
+    const s = DPB.state.session;
+    const snap = DPB.state.snapshot || {};
+    const item = line.item || (s.items || {})[line.key] || {};
+    const source = DPB.ledger.sources.get(line.key);
+    const inSummary = (el) => snap.summary && snap.summary.el && snap.summary.el.contains(el);
+    let remove = null;
+    let show = null;
+
+    // 1. Its own checkbox or radio button (ticked, same price, same words).
+    const linked = line.linked || (snap.choices || []).find((c) =>
+      (c.kind === 'checkbox' || c.kind === 'radio') && c.checked && c.price === line.amount && U.shareToken(line.label, c.text));
+    if (linked) {
+      show = linked.anchor || linked.el;
+      if (linked.kind === 'checkbox') remove = { kind: 'click', el: linked.el, label: 'Untick it' };
+      else {
+        const free = (snap.choices || []).find((c) => c.kind === 'radio' && c.name === linked.name && !c.disabled &&
+          (c.price === 0 || /\b(no|none|don'?t|skip|without|not)\b/i.test(c.text)));
+        if (free) remove = { kind: 'radio', el: free.el, prev: linked.el, label: `Pick "${U.short(U.stripMoney(free.text), 24)}"` };
+      }
+    }
+    // 2. Controls on its own row in the price summary (a "Remove" or "×", a ticked box).
+    if (!remove) {
+      const ctl = (line.controls || []).find((c) => c.tagName !== 'SELECT' && REMOVE_RE.test(controlText(c))) ||
+        (line.controls || []).find((c) => c.type === 'checkbox' && c.checked);
+      if (ctl && safe(ctl)) remove = { kind: 'click', el: ctl, label: controlText(ctl) || 'Untick it' };
+    }
+    // 3. Where it was added: a "Remove" near the button the user clicked, or that button now saying "Added".
+    const card = source && source.isConnected ? DPB.ledger.cardOf(source, line.label) : null;
+    if (card) show = show || card;
+    if (!remove && card) {
+      const btn = buttonsIn(card).find((b) => REMOVE_RE.test(controlText(b))) ||
+        (ADDED_RE.test(controlText(source)) || source.getAttribute('aria-pressed') === 'true' ? source : null);
+      if (btn) remove = { kind: 'click', el: btn, label: controlText(btn) || 'Remove' };
+    }
+    // 4. Anywhere else on the page: a section about it ("Travel Insurance") with a Remove / No thanks.
+    if (!remove || !show) {
+      const boxes = Array.from(document.querySelectorAll('section, article, li, [class*="card" i], [class*="addon" i], [class*="insur" i], div'))
+        .filter((b) => !U.isOurs(b) && !inSummary(b) && U.visible(b) && U.text(b).length < 600 && U.shareToken(line.label, U.text(b)));
+      // The smallest box that mentions it and has a button: the add-on's own card.
+      boxes.sort((a, b) => U.text(a).length - U.text(b).length);
+      for (const box of boxes) {
+        const btn = buttonsIn(box).find((b) => REMOVE_RE.test(controlText(b)));
+        if (!show && buttonsIn(box).length) show = box;
+        if (!remove && btn) {
+          remove = { kind: 'click', el: btn, label: controlText(btn) };
+          show = show || box;
+        }
+        if (remove && show) break;
+      }
+    }
+    return {
+      show: show || line.el,
+      remove,
+      where: item.via ? [item.via.text, item.via.section].filter(Boolean).join(' · ') : ''
+    };
+  };
+
+  // Take one line off with the page's own control, then check the site's own total really dropped.
+  F.removeLine = async function (line) {
+    const a = F.lineActions(line);
+    if (!a.remove || !safe(a.remove.el)) return { ok: false, reason: 'no-control' };
+    const before = DPB.snapshot().total;
+    a.remove.el.click();
+    const after = before != null ? await settledTotal(before) : null;
+    const dropped = before != null && after != null ? before - after : 0;
+    const s = DPB.state.session;
+    const item = (s.items || {})[line.key];
+    if (dropped > 0 && item) item.removed = true;
+    // Undo puts it back with the opposite control (the ticked box again, or the radio picked before).
+    const undoEl = a.remove.kind === 'radio' ? a.remove.prev : a.remove.kind === 'click' && a.remove.el.type === 'checkbox' ? a.remove.el : null;
+    lastBatch = undoEl ? { undos: [() => { if (undoEl.isConnected) undoEl.click(); }], result: { expected: 0 } } : null;
+    DPB.ledger.save();
+    return { ok: dropped > 0, before, after, dropped, expected: line.amount, label: line.label };
+  };
+
   F.canUndo = () => !!(lastBatch && lastBatch.undos.length);
 
   F.undo = async function () {

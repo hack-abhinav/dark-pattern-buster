@@ -19,7 +19,14 @@
  *   run(ctx)        → called on every page load of a look-ahead tab; drives this page, then either
  *                     navigates (and runs again on the next page) or calls ctx.stop(...)
  *   listFlights()   → optional, on the results page: [{ id, label, flightNo, departTime, advertised, el, priceEl }]
+ *   origin()        → optional, on the results page: the departure airport's IATA code (for delay data)
  * }
+ *
+ * Also on the results page, through the backend (no tab opens for either):
+ *   - delays: how late each listed flight usually is (backend/app/delays.py: demo, OpenSky, DGCA);
+ *   - twin shopper: after a flight's real price is found, fresh browsers on the backend check what a
+ *     brand-new visitor and a phone pay for the same flight (backend/app/twins.py). If they pay less,
+ *     the site is pricing this user personally.
  */
 (function () {
   'use strict';
@@ -320,7 +327,9 @@
           reason: reason || '',
           total: typeof e.total === 'number' ? e.total : null,
           lines: (e.lines || []).map((l) => ({ label: U.short(l.label, 60), amount: l.amount, preselected: !!l.preselected })),
-          reachedStep: job.reachedStep || ''
+          reachedStep: job.reachedStep || '',
+          // Prices at an earlier step the adapter recorded (Yatra: the passenger form), for the twin shopper.
+          checkpoint: ctx.memo.checkpoint || null
         });
       }
     };
@@ -374,7 +383,9 @@
 
   // status: idle → checking → ready ⇄ running (one flight at a time), or failed if the background won't start.
   // results: flightId → that flight's last result; current: the flight being checked now.
-  LA.state = { status: 'idle', site: null, searchUrl: null, flights: [], results: {}, current: null, last: null };
+  LA.state = { status: 'idle', site: null, searchUrl: null, flights: [], results: {}, current: null, last: null, twins: {}, delays: {} };
+  const TWIN_POLL_MS = 2000;
+  const TWIN_GIVE_UP_MS = 4 * 60000;
 
   function cacheKey(url) {
     return 'lookahead:' + U.hash(url);
@@ -403,7 +414,9 @@
   function saveCache() {
     const ok = {};
     for (const [id, r] of Object.entries(LA.state.results)) if (r.status === 'ok') ok[id] = r;
-    return P.set('session', cacheKey(LA.state.searchUrl), { at: Date.now(), results: ok });
+    const twins = {};
+    for (const [id, t] of Object.entries(LA.state.twins)) if ((t.status === 'done' || t.status === 'failed') && ok[id]) twins[id] = t;
+    return P.set('session', cacheKey(LA.state.searchUrl), { at: Date.now(), results: ok, twins });
   }
 
   // Called on every scan of a results page. Never opens a tab by itself: it gets the look-ahead "ready"
@@ -423,10 +436,18 @@
     listen();
     const searchUrl = location.href;
     Object.assign(LA.state, { status: 'checking', site: location.host, searchUrl, flights: flights.map(publicFlight), results: {},
-      current: null, last: null, needsProfile: !!adapter.usesProfile, usesProfile: false });
+      current: null, last: null, needsProfile: !!adapter.usesProfile, usesProfile: false, twins: {}, delays: {} });
 
     const cached = await P.get('session', cacheKey(searchUrl));
-    if (cached && cached.results && Date.now() - cached.at < CACHE_MINUTES * 60000) LA.state.results = cached.results;
+    if (cached && cached.results && Date.now() - cached.at < CACHE_MINUTES * 60000) {
+      LA.state.results = cached.results;
+      LA.state.twins = cached.twins || {};
+    }
+    loadDelays(adapter, flights);
+    // A price found before the twin shopper existed (or before a reload cut it short): compare it now.
+    for (const [id, r] of Object.entries(LA.state.results)) {
+      if (r.status === 'ok' && typeof r.total === 'number' && !LA.state.twins[id]) startTwins(id, r);
+    }
     LA.state.usesProfile = await LA.hasProfile();
     LA.state.status = 'ready';
     onUpdate();
@@ -458,6 +479,7 @@
       }
       if (!msg || msg.type !== 'lookahead:result' || msg.searchUrl !== LA.state.searchUrl) return;
       LA.state.results[msg.flightId] = msg;
+      if (msg.status === 'ok' && typeof msg.total === 'number') startTwins(msg.flightId, msg);
       LA.state.last = msg;
       if (msg.flightId === LA.state.current) {
         LA.state.current = null;
@@ -510,6 +532,85 @@
     onUpdateFn();
   };
 
+  // ---------------------------------------------------------------------------
+  // Delays: how late each flight on the page usually is (backend, free sources only)
+  // ---------------------------------------------------------------------------
+
+  async function loadDelays(adapter, flights) {
+    const code = (fn) => {
+      try {
+        return fn ? String(fn() || '').toUpperCase().slice(0, 4) : '';
+      } catch (e) {
+        return ''; // no airport code: the backend says it can't match this flight
+      }
+    };
+    const origin = code(adapter.origin);
+    const destination = code(adapter.destination);
+    const ask = flights.filter((f) => f.flightNo).map((f) => ({
+      id: String(f.id).slice(0, 60), flightNo: String(f.flightNo).slice(0, 12), departTime: String(f.departTime || '').slice(0, 5),
+      origin, destination
+    })).slice(0, 30);
+    if (!ask.length) return;
+    // The first look at a new airport downloads a week of its departures from OpenSky: allow time for it.
+    const res = await P.backend('/delays', { body: { flights: ask }, timeout: 90000 }).catch(() => null);
+    if (!res || !res.data || !res.data.flights || LA.state.searchUrl !== location.href) return;
+    LA.state.delays = res.data.flights;
+    onUpdateFn();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Twin shopper: what would a brand-new visitor, or a phone, pay for this flight?
+  // ---------------------------------------------------------------------------
+
+  const cleanLines = (list) => (list || []).filter((l) => l.label && typeof l.amount === 'number')
+    .map((l) => ({ label: l.label, amount: l.amount, preselected: !!l.preselected }));
+
+  async function startTwins(flightId, result) {
+    const flight = LA.state.flights.find((f) => f.id === flightId);
+    if (!flight || DPB.state.readOnly) return;
+    const searchUrl = LA.state.searchUrl;
+    LA.state.twins[flightId] = { status: 'running' };
+    onUpdateFn();
+    const body = {
+      site: LA.state.site,
+      searchUrl,
+      flight: { id: flight.id, label: flight.label || '', flightNo: flight.flightNo || '', departTime: flight.departTime || '', advertised: flight.advertised },
+      // Prices only: the user's total and price lines from their own look-ahead. Never passenger details.
+      you: { total: result.total, lines: cleanLines(result.lines) }
+    };
+    const cp = result.checkpoint;
+    if (cp && typeof cp.total === 'number' && cp.total > 0) {
+      body.you.checkpoint = { step: String(cp.step || '').slice(0, 40), total: cp.total, lines: cleanLines(cp.lines) };
+    }
+    const fail = (reason) => {
+      if (LA.state.searchUrl !== searchUrl) return;
+      LA.state.twins[flightId] = { status: 'failed', reason };
+      onUpdateFn();
+    };
+    const res = await P.backend('/twins', { body, timeout: 10000 }).catch(() => null);
+    if (!res || !res.data || !res.data.job) {
+      return fail(res && /429/.test(res.error || '') ? 'The twin shopper is busy. Check the price again in a minute.'
+        : 'The twin shopper needs the backend running on this computer.');
+    }
+    const job = res.data.job;
+    const until = Date.now() + TWIN_GIVE_UP_MS;
+    while (Date.now() < until && LA.state.searchUrl === searchUrl) {
+      await U.sleep(TWIN_POLL_MS);
+      const poll = await P.backend('/twins/' + job, { method: 'GET', timeout: 8000 }).catch(() => null);
+      const data = poll && poll.data;
+      if (!data) continue;
+      if (LA.state.searchUrl !== searchUrl) return;
+      LA.state.twins[flightId] = data;
+      if (data.status === 'done') {
+        saveCache();
+        onUpdateFn();
+        return;
+      }
+      onUpdateFn();
+    }
+    fail('The twin shopper took too long.');
+  }
+
   const FEE_RE = /\b(fee|fees|charge|charges|surcharge|tax|taxes|gst|levy)\b/i;
   const FARE_RE = /\bfare\b/i;
 
@@ -537,7 +638,11 @@
       const picked = (r.lines || []).filter((l) => l.preselected && l.amount > 0);
       const extras = picked.reduce((s, l) => s + l.amount, 0);
       cards.push({ el: card.el, priceEl: card.priceEl, advertised: f.advertised, checkout: r.total, honest: r.total - extras,
-        flightId: f.id, held: !!r.held, picked: picked.map((l) => ({ label: l.label, amount: l.amount })) });
+        flightId: f.id, held: !!r.held, picked: picked.map((l) => ({ label: l.label, amount: l.amount })),
+        twins: LA.state.twins[f.id] || null,
+        // The payment page's own price lines, for the breakdown shown when hovering the real price.
+        lines: (r.lines || []).filter((l) => l.label && typeof l.amount === 'number'),
+        reachedStep: r.reachedStep || '' });
     }
 
     const sneaked = new Map();

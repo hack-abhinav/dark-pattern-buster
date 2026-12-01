@@ -118,9 +118,54 @@
     .fbtn.go { background: #15803d; border-color: #15803d; color: #fff; }
     .fbtn.go:hover { background: #166534; border-color: #166534; color: #fff; }
     .ftag { position: static; padding: 4px 9px; border-radius: 7px; background: #14213d; color: #fff; font: 600 12px/1.35 system-ui, sans-serif;
-      white-space: nowrap; box-shadow: 0 4px 12px rgba(20,33,61,.3); }
+      white-space: nowrap; box-shadow: 0 4px 12px rgba(20,33,61,.3); pointer-events: auto; cursor: help; }
+    .ftag:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+    .tip { position: fixed; width: 300px; padding: 10px 12px; border-radius: 10px; background: #fff; color: #14213d; border: 1px solid #d6dae3;
+      box-shadow: 0 16px 40px rgba(20,33,61,.28); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; pointer-events: none; }
+    .tip[hidden] { display: none; }
+    .tip-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .tip-head span { color: #5b6475; font-size: 12px; }
+    .tip ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+    .tip li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 4px 0; border: 0; border-radius: 0;
+      border-bottom: 1px dashed #e3e6ec; background: none; cursor: default; }
+    .tip li small { display: block; font-size: 11px; color: #5b6475; }
+    .tip li small.bad { color: #e11d48; font-weight: 600; }
+    .tip li small.good, .tip li.good b { color: #15803d; }
+    .tip li b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tip li.sum { font-weight: 700; border-bottom: 0; }
+    .tip li.good { border-bottom: 0; font-weight: 700; }
+    .tip p { margin: 6px 0 0; font-size: 12px; }
+    .tip p.muted { color: #5b6475; font-size: 11.5px; }
     .ftag b { color: #86efac; font-weight: 800; }
     .ftag small { color: #cbd5e1; font-size: 11px; }
+    .ftag .twin { display: block; margin-top: 2px; font-size: 11.5px; color: #e2e8f0; }
+    .ftag .twin.bad { color: #fda4af; font-weight: 700; }
+    .ftag .twin.good { color: #86efac; }
+    .fdelay { padding: 3px 8px; border-radius: 7px; background: #fff; color: #374151; border: 1px solid #d6dae3; font: 600 11.5px/1.35 system-ui, sans-serif;
+      white-space: nowrap; box-shadow: 0 4px 12px rgba(20,33,61,.15); }
+    .fdelay.late { background: #fff7ed; border-color: #fdba74; color: #9a3412; }
+    .fdelay.muted { color: #6b7280; font-weight: 500; }
+    .bk li { border: 0; border-bottom: 1px dashed #e3e6ec; border-radius: 0; padding: 5px 2px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .bk li span { min-width: 0; }
+    .bk li small { display: block; font-size: 11px; color: #5b6475; }
+    .bk li small.bad { color: #e11d48; font-weight: 700; }
+    .bk li small.warn { color: #b45309; font-weight: 600; }
+    .bk li small.good { color: #15803d; }
+    .bk li b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .bk li.line { cursor: pointer; }
+    .bk li.line:hover { background: #f5f8ff; }
+    .bk .amt { display: grid; justify-items: end; gap: 1px; }
+    .bk .rm { padding: 0; font-size: 12px; color: #e11d48; font-weight: 600; }
+    .pulse { position: fixed; border: 2px solid #2563eb; border-radius: 10px; pointer-events: none; }
+    .bk li.tot { border-bottom: 0; font-weight: 700; }
+    .change { margin: 0 0 10px; padding: 7px 10px; border-radius: 9px; background: #fffbeb; border: 1px solid #fde68a; font-size: 13px; color: #374151; }
+    .change b.up { color: #e11d48; }
+    .change b.down { color: #15803d; }
+    .twinblock { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(20,33,61,.12); }
+    .twins { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+    .twins li { border: 0; padding: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+    .twins li b { font-variant-numeric: tabular-nums; }
+    .twins li.you b { color: #e11d48; }
   `;
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -287,6 +332,11 @@
           ${hidden && feeText ? `<p>${n === 1 ? 'It adds' : 'Each adds'} <b>${feeText}</b> at payment. You can't remove it, so it's in the real price.</p>` : ''}
           ${extraText ? `<p>Clicking straight through also adds: ${extraText}. You can remove those.</p>` : ''}
           ${!hidden ? '<p>No hidden fees: every fee was already shown on this page.</p>' : ''}`);
+        const twinParts = fc.cards.map(twinHTML).filter(Boolean);
+        if (twinParts.length) {
+          parts.push(twinParts.join(''));
+          if (fc.cards.some((c) => c.twins && c.twins.verdict === 'more')) cls = 'bad';
+        }
       }
 
       const held = checked && !DPB.state.readOnly ? fc.cards.filter((c) => c.held) : [];
@@ -300,6 +350,8 @@
           ? '<p>Tap <b>Real price?</b> on another flight to check it too.</p>'
           : `<div class="pline"><span>What will a flight really cost?</span></div>
              <p>Tap <b>Real price?</b> on the flight you want. I'll take only that flight up to the payment page in a background tab and read the final price. I never pay.</p>`);
+        const anyDelay = Object.values(la.delays || {}).some((d) => d.source !== 'none');
+        parts.push(anyDelay ? '<p>⏱ Under each flight: how late that exact flight has been on recent days. Hover it to see each day.</p>' : delayNote(la));
       }
       if (active && la.needsProfile && !noProfile && (la.status === 'ready' || la.status === 'running')) {
         parts.push(la.usesProfile ? '<p>I\'ll fill in your saved traveller details on the passenger form.</p>'
@@ -319,6 +371,7 @@
     }
     const save = p.pending > 0 ? p.pending : 0;
     return `
+      ${changeHTML()}
       <div class="hero ${cls}">
         <div class="pline small"><span>Advertised</span><b>${money(p.advertised)}</b></div>
         ${p.siteTotal != null ? `<div class="pline pay"><span>${fixedNow ? 'You pay now' : "You'll pay"}</span><b>${money(p.siteTotal)}</b></div>` : ''}
@@ -330,7 +383,85 @@
           <button class="primary" data-fix ${sel.length && !ui.busy ? '' : 'disabled'}>${ui.busy ? 'Fixing…' : save ? `Fix it · save ${money(save)}` : sel.length ? 'Fix it' : 'Nothing to fix'}</button>
           <button class="link" data-undo ${DPB.fixer.canUndo() && !ui.busy ? '' : 'disabled'}>Undo</button>
         </div>`}
-      </div>`;
+      </div>
+      ${breakdownHTML(p)}`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // What you're paying for: every line of the site's price summary, with who added it
+  // ---------------------------------------------------------------------------
+
+  const FEE_LINE_RE = /\b(fee|fees|charge|charges|surcharge|tax|taxes|gst|levy)\b/i;
+  const FARE_LINE_RE = /\b(base fare|fare|ticket|airfare)\b/i;
+  let lastLines = null; // key → { label, amount } at the last render, to spot what just changed
+  let lastChange = null; // { at, items: [{ label, delta }], total }
+
+  function summaryLines() {
+    const snap = DPB.state.snapshot || {};
+    return snap.summary ? snap.summary.lines.filter((l) => l.label && typeof l.amount === 'number' && l.amount !== 0) : [];
+  }
+
+  // Why a line is there, in a few words: chosen by you, pre-selected by the site, a fee, a discount.
+  function lineTag(l) {
+    const s = DPB.state.session;
+    const item = l.item || (s.items || {})[l.key];
+    if (l.amount < 0) return { text: 'discount', cls: 'good' };
+    if (FARE_LINE_RE.test(l.label) && !FEE_LINE_RE.test(l.label)) return { text: 'fare', cls: '' };
+    if (item && item.origin === 'user') return { text: 'you added', cls: '' };
+    if (item && item.origin === 'site') return { text: 'pre-selected by the site', cls: 'bad' };
+    if (FEE_LINE_RE.test(l.label) || (item && item.compulsory)) {
+      const steps = s.steps || [];
+      const late = item && item.firstStep > 0 && steps[item.firstStep] ? ` · first shown at ${steps[item.firstStep].name}` : '';
+      return { text: 'fee' + late, cls: late ? 'warn' : '' };
+    }
+    return { text: 'extra', cls: '' };
+  }
+
+  function breakdownHTML(p) {
+    const lines = summaryLines();
+    if (!lines.length) return '';
+    const s = DPB.state.session;
+    const rows = lines.map((l) => {
+      const tag = lineTag(l);
+      const item = l.item || (s.items || {})[l.key] || {};
+      // Extras can be taken off (fares, discounts and compulsory fees can't).
+      const removable = l.amount > 0 && !DPB.state.readOnly && !/^(fare|fee|discount)/.test(tag.text);
+      const where = item.via ? `<small>added with "${esc(item.via.text)}"${item.via.section ? ` in ${esc(item.via.section)}` : ''}</small>` : '';
+      return `<li class="line" data-line="${esc(l.key)}" title="Show where it is on the page">
+        <span>${esc(l.label)}<small class="${tag.cls}">${esc(tag.text)}</small>${where}</span>
+        <span class="amt"><b>${money(l.amount)}</b>${removable ? `<button class="link rm" data-remove="${esc(l.key)}" ${ui.busy ? 'disabled' : ''}>Remove</button>` : ''}</span></li>`;
+    });
+    const added = p.advertised != null && p.siteTotal != null ? p.siteTotal - p.advertised : null;
+    return `<h3><span>What you're paying for</span>${added ? `<span>${added > 0 ? '+' : '−'}${money(Math.abs(added))} on the fare</span>` : ''}</h3>
+      <ul class="bk">${rows.join('')}<li class="tot"><span>Total on this page</span><b>${money(p.siteTotal)}</b></li></ul>`;
+  }
+
+  // "Just now: + ₹299 Travel insurance": what changed the total since the last time the page was read.
+  function trackChange() {
+    const snap = DPB.state.snapshot || {};
+    const lines = summaryLines();
+    if (!lines.length) {
+      lastLines = null;
+      return;
+    }
+    const now = new Map(lines.map((l) => [l.key, { label: l.label, amount: l.amount }]));
+    if (lastLines) {
+      const items = [];
+      for (const [k, l] of now) {
+        const before = lastLines.get(k);
+        if (!before) items.push({ label: l.label, delta: l.amount });
+        else if (before.amount !== l.amount) items.push({ label: l.label, delta: l.amount - before.amount });
+      }
+      for (const [k, l] of lastLines) if (!now.has(k)) items.push({ label: l.label, delta: -l.amount });
+      if (items.length) lastChange = { at: Date.now(), items, total: snap.total };
+    }
+    lastLines = now;
+  }
+
+  function changeHTML() {
+    if (!lastChange || Date.now() - lastChange.at > 20000) return '';
+    const parts = lastChange.items.map((i) => `<b class="${i.delta > 0 ? 'up' : 'down'}">${i.delta > 0 ? '+' : '−'} ${money(Math.abs(i.delta))}</b> ${esc(i.label)}`);
+    return `<p class="change">Just changed: ${parts.join(', ')}${lastChange.total != null ? ` → total ${money(lastChange.total)}` : ''}</p>`;
   }
 
   O.render = function () {
@@ -341,6 +472,7 @@
     const old = earlier();
     const all = cur.concat(old).filter((f) => f.status !== 'checking');
     const fairness = DPB.fairness(all);
+    trackChange();
     const p = prices();
     const sel = O.selectedFixes();
     const lf = DPB.state.lastFix;
@@ -392,6 +524,75 @@
   };
 
   // ---------------------------------------------------------------------------
+  // Twin shopper: what a brand-new visitor and a phone pay for the same flight (backend, fresh browsers).
+  function twinHTML(card) {
+    const t = card.twins;
+    if (!t) return '';
+    const la = DPB.lookahead && DPB.lookahead.state;
+    const f = la && la.flights.find((x) => x.id === card.flightId);
+    const name = esc((f && f.label) || 'this flight');
+    if (t.status === 'running') {
+      const done = (t.twins || []).filter((x) => x.status !== 'running').length;
+      return `<div class="twinblock"><div class="pline"><span>Twin shopper: ${name}</span></div>
+        <p>Checking what a brand-new visitor pays, in separate fresh browsers (not your tabs)… ${done}/${(t.twins || []).length || 2} done.</p></div>`;
+    }
+    if (t.status === 'failed') return `<div class="twinblock"><p class="warn">Twin shopper: ${esc(t.reason || 'could not run.')}</p></div>`;
+    if (t.status !== 'done') return '';
+    // Each twin is compared where both got to: the payment page, or an earlier step both recorded.
+    const compared = (t.twins || []).filter((x) => x.compared != null);
+    const you = compared.length ? compared[0].you_compared : t.you_honest != null ? t.you_honest : card.honest;
+    const rows = [`<li class="you"><span>You</span><b>${money(you)}</b></li>`].concat((t.twins || []).map((x) =>
+      `<li><span>${esc(x.label)}</span><b>${x.compared != null ? money(x.compared) : '—'}</b></li>`));
+    const where = t.compared_at === 'payment' || !t.compared_at
+      ? 'The price at the payment page for the flight itself, leaving out extras the site pre-ticked.'
+      : `Compared at the ${esc(String(t.compared_at).toLowerCase())}: the fare and fees before any seats or extras. A twin has no traveller details, so it stops there.`;
+    const byLabel = new Map(); // "Base fare" → { you, twins: ["laptop ₹4,999", "phone ₹5,249"] }
+    for (const x of t.twins || []) {
+      for (const d of x.line_diffs || []) {
+        const row = byLabel.get(d.label) || { you: d.you, twins: [] };
+        row.twins.push(`${esc(x.label.replace(/^A new visitor on an? /, ''))} ${money(d.twin)}`);
+        byLabel.set(d.label, row);
+      }
+    }
+    const lineDiffs = Array.from(byLabel, ([label, r]) => `${esc(label)} is ${money(r.you)} for you, ${r.twins.join(', ')}`);
+    const failed = (t.twins || []).filter((x) => x.compared == null);
+    let head = '';
+    if (t.verdict === 'more') head = `<p class="warn">You're being charged ${money(t.gap)} more than a new visitor for ${name}. This site seems to price you personally (your cookies, history or device).</p>`;
+    else if (t.verdict === 'less') head = `<p class="ok">You pay ${money(t.gap)} less than a twin for ${name}. No sign you're being charged extra.</p>`;
+    else if (t.verdict === 'same') head = `<p class="ok">A new visitor pays the same for ${name}. No personal pricing found.</p>`;
+    else head = `<p class="warn">The twin shopper couldn't get a price to compare for ${name}.</p>`;
+    return `<div class="twinblock"><div class="pline"><span>Twin shopper: ${name}</span></div>${head}<ul class="twins">${rows.join('')}</ul>
+      <p>${where}</p>
+      ${lineDiffs.length ? `<p>What differs: ${lineDiffs.slice(0, 3).join('; ')}.</p>` : ''}
+      ${failed.length ? `<p>${failed.map((x) => `${esc(x.label)}: ${esc(x.reason || x.status)}`).join(' ')}</p>` : ''}</div>`;
+  }
+
+  // One line of delay data for a flight's card, or null.
+  // This exact flight's recent history (never an airline average). The tooltip lists each day.
+  function delayChip(d) {
+    if (!d) return null;
+    const days = (d.history || []).map((h) => {
+      const day = new Date(h.date + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      return `${day}: ${h.delay_min == null ? 'not seen' : h.delay_min <= 0 ? 'on time' : h.delay_min + ' min late'}`;
+    }).join('\n');
+    if (d.source === 'none') {
+      return d.reason === 'few_samples' ? { text: `Seen on ${d.samples} of ${(d.history || []).length} days: not enough history`, muted: true,
+        title: d.label + (days ? '\n\n' + days : '') } : null;
+    }
+    const late = d.avg_delay_min >= 15;
+    const head = d.avg_delay_min >= 5 ? `~${d.avg_delay_min} min late on average` : 'Usually on time';
+    const text = `${head} · on time ${d.on_time_pct}% · last ${d.days} days` + (d.source === 'demo' ? ' (demo)' : '');
+    return { text, late, title: d.label + '\n\n' + days };
+  }
+
+  // Why no flight shows delay history, once in the panel (no OpenSky login, quota, network).
+  function delayNote(la) {
+    const all = Object.values((la && la.delays) || {});
+    if (!all.length || all.some((d) => d.source !== 'none')) return '';
+    const d = all.find((x) => ['needs_login', 'quota', 'error'].includes(x.reason));
+    return d ? `<p>⏱ No delay history for these flights: ${esc(d.label)}</p>` : '';
+  }
+
   // Price forecast on listing pages: the real price at checkout, before you pick
   // ---------------------------------------------------------------------------
 
@@ -434,7 +635,7 @@
       const key = keyOf(item);
       let spot = forecastTags.find((t) => t.key === key);
       if (!spot) {
-        spot = { key, wrap: document.createElement('div'), btn: null, tag: null, go: null };
+        spot = { key, wrap: document.createElement('div'), btn: null, tag: null, go: null, delay: null };
         spot.wrap.className = 'fwrap';
         layer.append(spot.wrap);
         forecastTags.push(spot);
@@ -468,6 +669,12 @@
       if (item.card && !spot.tag) {
         spot.tag = document.createElement('div');
         spot.tag.className = 'ftag';
+        spot.tag.tabIndex = 0; // keyboard users get the breakdown on focus too
+        const open = () => spot.item.card && showBreakup(spot.tag, spot.item.card);
+        spot.tag.addEventListener('mouseenter', open);
+        spot.tag.addEventListener('focus', open);
+        spot.tag.addEventListener('mouseleave', hideBreakup);
+        spot.tag.addEventListener('blur', hideBreakup);
         spot.wrap.append(spot.tag);
       } else if (!item.card && spot.tag) {
         spot.tag.remove();
@@ -476,9 +683,34 @@
       if (spot.tag) {
         const card = item.card;
         const fee = card.honest - card.advertised;
-        const html = `Real price <b>${money(card.honest)}</b>${fee > 0 ? ` <small>incl. ${money(fee)} fee</small>` : ''}`;
+        const t = card.twins;
+        let twin = '';
+        if (t && t.status === 'running') twin = '<span class="twin">Checking what a new visitor pays…</span>';
+        else if (t && t.status === 'done' && t.verdict === 'more') {
+          twin = t.compared_at === 'payment'
+            ? `<span class="twin bad">A new visitor pays ${money(card.honest - t.gap)} (you +${money(t.gap)})</span>`
+            : `<span class="twin bad">A new visitor's fare is ${money(t.gap)} lower</span>`;
+        }
+        else if (t && t.status === 'done' && (t.verdict === 'same' || t.verdict === 'less')) twin = '<span class="twin good">Same or less for a new visitor ✓</span>';
+        const html = `Real price <b>${money(card.honest)}</b>${fee > 0 ? ` <small>incl. ${money(fee)} fee</small>` : ''}${twin}`;
         if (spot.tag.innerHTML !== html) spot.tag.innerHTML = html;
-        spot.tag.title = card.checkout > card.honest ? `${money(card.checkout)} if you click straight through without removing pre-selected extras` : '';
+        if (tip && tip.owner === spot.tag) showBreakup(spot.tag, card); // keep an open breakdown up to date
+      }
+
+      // How late this flight usually is (from the backend; no tab opens for it).
+      const flightId = item.flight ? item.flight.id : item.card ? item.card.flightId : null;
+      const chip = flightId && la && la.delays ? delayChip(la.delays[flightId]) : null;
+      if (chip && !spot.delay) {
+        spot.delay = document.createElement('div');
+        spot.wrap.prepend(spot.delay);
+      } else if (!chip && spot.delay) {
+        spot.delay.remove();
+        spot.delay = null;
+      }
+      if (spot.delay) {
+        spot.delay.className = 'fdelay' + (chip.late ? ' late' : '') + (chip.muted ? ' muted' : '');
+        if (spot.delay.textContent !== '⏱ ' + chip.text) spot.delay.textContent = '⏱ ' + chip.text;
+        spot.delay.title = chip.title || '';
       }
 
       // "Continue": switch to the payment page the look-ahead reached for this flight, details filled in.
@@ -507,6 +739,63 @@
     positionForecastTags();
   }
 
+  // The price breakup for one checked flight, shown while hovering its real-price tag: every line the
+  // payment page listed, what the site pre-ticked, discounts, and the price without those extras.
+  let tip = null; // { el, owner }
+
+  function breakupHTML(card) {
+    const la = DPB.lookahead && DPB.lookahead.state;
+    const f = la && la.flights.find((x) => x.id === card.flightId);
+    // Rewards ("Earn ₹250 eCash", cashback, points) and "you save" notes aren't charges: leave them out,
+    // including a piece of one split over two lines with the same amount.
+    const REWARD_RE = /\b(earn(s|ed)?|e-?cash|cash ?back|rewards?|points?|miles|coins?|you (will )?save|saves?|savings?)\b/i;
+    const all = card.lines || [];
+    const isReward = (l, i) => REWARD_RE.test(l.label) ||
+      [all[i - 1], all[i + 1]].some((n) => n && REWARD_RE.test(n.label) && n.amount === l.amount);
+    const rows = all.filter((l, i) => !isReward(l, i)).map((l) => {
+      const note = l.amount < 0 ? '<small class="good">discount</small>'
+        : l.preselected ? `<small class="bad">pre-ticked by the site · you can remove it${/in flight price/i.test(l.label) ? ' · already inside the flight price above' : ''}</small>`
+          : /\b(fee|fees|charge|surcharge|tax|taxes|gst|levy)\b/i.test(l.label) ? '<small>fee</small>' : '';
+      return `<li><span>${esc(l.label)}${note}</span><b>${money(l.amount)}</b></li>`;
+    });
+    const extra = card.checkout - card.honest;
+    const over = card.honest - card.advertised;
+    return `<div class="tip-head"><b>Price breakup</b><span>${esc((f && f.label) || card.flightId)}</span></div>
+      <ul>${rows.join('') || '<li><span>The payment page listed no separate lines.</span></li>'}
+        <li class="sum"><span>Total at the payment page</span><b>${money(card.checkout)}</b></li>
+        ${extra > 0 ? `<li class="good"><span>Without the pre-ticked extras</span><b>${money(card.honest)}</b></li>` : ''}</ul>
+      <p>Advertised ${money(card.advertised)}${over > 0 ? `, so <b>${money(over)}</b> more than advertised even without extras` : over < 0 ? `, so ${money(-over)} less` : ', the same'}.</p>
+      <p class="muted">Read from ${esc(card.reachedStep ? `the ${card.reachedStep.toLowerCase()} page` : 'the payment page')} the look-ahead reached. Nothing was paid.</p>`;
+  }
+
+  function showBreakup(owner, card) {
+    if (!tip) {
+      tip = { el: document.createElement('div'), owner: null };
+      tip.el.className = 'tip';
+      tip.el.setAttribute('role', 'tooltip');
+      layer.append(tip.el);
+    }
+    tip.owner = owner;
+    tip.card = card;
+    const html = breakupHTML(card);
+    if (tip.el.innerHTML !== html) tip.el.innerHTML = html;
+    tip.el.hidden = false;
+    // Under the tag, or above it if there's no room; never off the side of the screen.
+    const r = owner.getBoundingClientRect();
+    const w = tip.el.offsetWidth || 300;
+    const h = tip.el.offsetHeight || 200;
+    const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+    const top = r.bottom + 8 + h < window.innerHeight ? r.bottom + 8 : Math.max(8, r.top - h - 8);
+    Object.assign(tip.el.style, { left: left + 'px', top: top + 'px' });
+  }
+
+  function hideBreakup() {
+    if (tip) {
+      tip.el.hidden = true;
+      tip.owner = null;
+    }
+  }
+
   function positionForecastTags() {
     for (const { item, wrap } of forecastTags) {
       if (!item.priceEl.isConnected) continue;
@@ -515,6 +804,11 @@
       const c = item.el.getBoundingClientRect();
       const w = wrap.offsetWidth || 200;
       Object.assign(wrap.style, { left: Math.max(8, p.right - w) + 'px', top: c.bottom - 11 + 'px' });
+    }
+    // An open price breakup follows its tag, and closes if the tag is gone.
+    if (tip && tip.owner) {
+      if (tip.owner.isConnected) showBreakup(tip.owner, tip.card);
+      else hideBreakup();
     }
   }
 
@@ -770,10 +1064,59 @@
     flash.t = setTimeout(() => { ui.message = null; O.render(); }, 5000);
   }
 
+  // A price line in "What you're paying for": scroll to it on the page and make it pulse.
+  function lineByKey(key) {
+    return summaryLines().find((l) => l.key === key) || null;
+  }
+
+  function highlight(el) {
+    if (!el || !el.isConnected) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => {
+      const r = el.getBoundingClientRect();
+      const ring = document.createElement('div');
+      ring.className = 'pulse';
+      Object.assign(ring.style, { left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' });
+      layer.append(ring);
+      ring.animate([{ boxShadow: '0 0 0 0 rgba(37,99,235,.55)' }, { boxShadow: '0 0 0 14px rgba(37,99,235,0)' }], { duration: 900, iterations: 3 });
+      setTimeout(() => ring.remove(), 2800);
+    }, 450);
+  }
+
+  function showLine(key) {
+    const line = lineByKey(key);
+    if (!line) return;
+    const a = DPB.fixer.lineActions(line);
+    highlight(a.show);
+  }
+
+  async function removeLine(key) {
+    const line = lineByKey(key);
+    if (!line || ui.busy) return;
+    const a = DPB.fixer.lineActions(line);
+    if (!a.remove) {
+      highlight(a.show);
+      flash(`${U.short(line.label, 30)}: this site has no remove button for it here. ${a.where ? `It was added with "${a.where}". ` : ''}I've scrolled to it: undo it there.`);
+      return;
+    }
+    ui.busy = true;
+    O.render();
+    const res = await DPB.fixer.removeLine(line);
+    ui.busy = false;
+    if (res.ok) flash(`Removed ${U.short(line.label, 30)}: the site's total dropped by ${money(res.dropped)} to ${money(res.after)}.`);
+    else {
+      highlight(a.show);
+      flash(`I clicked "${U.short(a.remove.label, 24)}" but the site's total didn't drop. I've scrolled to ${U.short(line.label, 30)}: check it there.`);
+    }
+    O.render();
+  }
+
   async function onPanelClick(e) {
     if (e.target.closest('.switch')) return;
-    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead-retry],[data-profile]');
+    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead-retry],[data-profile],[data-remove],[data-line]');
     if (!t) return;
+    if (t.hasAttribute('data-remove')) return removeLine(t.getAttribute('data-remove'));
+    if (t.hasAttribute('data-line')) return showLine(t.getAttribute('data-line'));
     if (t.hasAttribute('data-collapse')) return toggle(true);
     if (t.hasAttribute('data-lookahead-retry')) return DPB.lookahead && DPB.lookahead.retry();
     if (t.hasAttribute('data-profile')) return DPB.platform.send({ type: 'open:profile' });

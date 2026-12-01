@@ -7,6 +7,9 @@ Operations (see docs/03-architecture.md):
   POST /speak           spoken alert (ElevenLabs), MP3
   POST /ledger-summary  anonymised summary of a finished checkout → updated Fairness Score
   POST /evidence        cropped screenshot → link to the stored copy
+  POST /delays          how late each listed flight usually is (free sources: demo, OpenSky, DGCA)
+  POST /twins           start a twin shopper: fresh browsers check what a new visitor pays
+  GET  /twins/{job}     that twin shopper's progress and result
 
 Run locally:  uvicorn app.main:app --port 8000
 """
@@ -21,7 +24,7 @@ from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import analysis, store, voice
+from . import analysis, delays, store, twins, voice
 
 app = FastAPI(title="Dark Pattern Buster API", version="0.1.0")
 
@@ -135,6 +138,58 @@ class LookaheadResult(BaseModel):
     lines: List[LookaheadLine] = Field(default_factory=list, max_length=30)
 
 
+class DelayFlight(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=60)
+    flightNo: str = Field(min_length=2, max_length=12)
+    departTime: str = Field(default="", max_length=5)
+    origin: str = Field(default="", max_length=4)
+    destination: str = Field(default="", max_length=4)
+
+
+class DelayRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    flights: List[DelayFlight] = Field(min_length=1, max_length=30)
+
+
+class TwinFlight(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=60)
+    label: str = Field(default="", max_length=120)
+    flightNo: str = Field(default="", max_length=12)
+    departTime: str = Field(default="", max_length=5)
+    advertised: float = Field(ge=0)
+
+
+class TwinCheckpoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    step: str = Field(default="", max_length=40)
+    total: float = Field(ge=0)
+    lines: List[LookaheadLine] = Field(default_factory=list, max_length=30)
+
+
+class TwinYou(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total: float = Field(ge=0)
+    lines: List[LookaheadLine] = Field(default_factory=list, max_length=30)
+    # Prices at an earlier step (Yatra: the passenger form), for twins that stop there.
+    checkpoint: Optional[TwinCheckpoint] = None
+
+
+class TwinRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    site: str = Field(max_length=120)
+    searchUrl: str = Field(max_length=2000)
+    flight: TwinFlight
+    you: TwinYou
+
+
 class EvidenceRequest(BaseModel):
     session: str = Field(max_length=64)
     image_base64: str = Field(max_length=3_000_000)
@@ -142,7 +197,8 @@ class EvidenceRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "ai": analysis.engine(), "voice": voice.enabled(), "storage": store.backend_name()}
+    return {"ok": True, "ai": analysis.engine(), "voice": voice.enabled(), "storage": store.backend_name(),
+            "delays": "opensky" if delays.opensky_enabled() else "demo-only (no OpenSky login)"}
 
 
 @app.post("/analyse", response_model=AnalyseResponse)
@@ -189,6 +245,38 @@ def lookahead_result(result: LookaheadResult):
     data = result.model_dump()
     data["site"] = data["site"].lower()
     return store.apply_lookahead(data)
+
+
+@app.post("/delays")
+def flight_delays(req: DelayRequest):
+    """Free delay estimates, one per flight. Only flight numbers, times and airport codes come in."""
+    return {"flights": {f.id: delays.lookup(f.flightNo, f.departTime, f.origin, destination=f.destination)
+                        for f in req.flights}}
+
+
+@app.post("/twins")
+def start_twins(req: TwinRequest):
+    if not SITE_RE.match(req.site):
+        raise HTTPException(400, "site must be a domain name")
+    if not twins.allowed_url(req.searchUrl):
+        raise HTTPException(400, "twin shopper only opens allowlisted sites (DPB_TWIN_HOSTS)")
+    for line in req.you.lines + (req.you.checkpoint.lines if req.you.checkpoint else []):
+        if _looks_like_pii(line.label):
+            raise HTTPException(400, "line label must not contain personal details")
+    res = twins.start(req.site.lower(), req.searchUrl, req.flight.model_dump(), req.you.model_dump())
+    if res.get("error") == "busy":
+        raise HTTPException(429, "twin shopper is busy; try again in a minute")
+    return res
+
+
+@app.get("/twins/{job}")
+def twin_job(job: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", job):
+        raise HTTPException(404)
+    found = twins.get(job)
+    if not found:
+        raise HTTPException(404)
+    return found
 
 
 @app.post("/evidence")

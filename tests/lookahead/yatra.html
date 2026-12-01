@@ -102,6 +102,8 @@
     const fee = 532;
     const details = (loaded) => '<h2>Payment Details</h2>' + row('Total Flight Price', loaded ? 9669 + n : null) +
       row('(-)Promocode Discount', loaded ? 459 : null) + row('Convenience Fee', loaded ? fee : null) +
+      // A reward, not a charge: "Earn ₹250 eCash", its words on either side of the amount (as on Yatra).
+      (loaded ? '<div><span>Earn</span> <b>₹250</b> <span>eCash</span></div>' : '') +
       row('You Pay', loaded ? 9669 + n - 459 + fee : null);
     main.innerHTML = '<h1>Payment Method</h1><div role="tablist"><span role="tab">UPI</span><span role="tab">Credit Card</span></div>' +
       optIn('VIEW QR') + optIn('Pay Now') +

@@ -123,10 +123,65 @@
     persist();
   }
 
+  // Where each add-on came from: the last thing the user clicked before a new price line appeared
+  // ("Add Now" in "Secure Your Trip"). Kept in memory for this page (L.sources: item key → element) and,
+  // as words only, on the item (item.via) so the panel can say where it was added after a reload.
+  let lastClick = null; // { el, at, text, section, boxes: [{ el, text }] }
+  L.sources = new Map();
+  const CLICKABLE = 'button, a[href], [role="button"], [role="checkbox"], [role="radio"], label, input[type="checkbox"], input[type="radio"]';
+
+  function rememberClick(e) {
+    if (!e.isTrusted || !e.target || U.isOurs(e.target)) return;
+    const el = e.target.closest && e.target.closest(CLICKABLE);
+    if (!el || U.inPaymentArea(el)) return;
+    // Everything as it is at the click: "Add Now" often turns into "Added" or "Remove", or disappears.
+    const boxes = [];
+    for (let box = el, i = 0; i < 6 && box && box !== document.body; i++, box = box.parentElement) {
+      const text = U.text(box);
+      boxes.push({ el: box, text });
+      if (text.length > 600) break;
+    }
+    lastClick = { el, at: Date.now(), text: U.short(U.text(el) || el.getAttribute('aria-label') || '', 40), section: L.sectionOf(el), boxes };
+  }
+
+  // Did this click add that line? Not a step button ("Continue" can make a late fee appear), and the
+  // line's words ("insurance") appeared in the clicked control's own card or section at the time.
+  // Returns the element to point at later (the button, or its card if the button is gone), or null.
+  const STEP_RE = /^(continue|next|proceed|back|book|review|go to|skip)\b/i;
+  function clickAdded(click, label) {
+    if (STEP_RE.test(click.text)) return null;
+    const box = click.boxes.find((b) => U.shareToken(label, b.text));
+    if (!box) return null;
+    if (click.el.isConnected) return click.el;
+    // The button is gone: its innermost card still on the page that mentions the add-on, else any.
+    const live = click.boxes.filter((b) => b.el.isConnected);
+    const card = live.find((b) => U.shareToken(label, b.text)) || live[0];
+    return card ? card.el : box.el;
+  }
+  L.cardOf = function (el, label) {
+    let box = el;
+    for (let i = 0; i < 6 && box && box.parentElement && box.parentElement !== document.body; i++) {
+      if (label && U.shareToken(label, U.text(box))) return box;
+      if (U.text(box.parentElement).length > 600) break;
+      box = box.parentElement;
+    }
+    return box || el;
+  };
+
+  // The heading of the section around an element ("Secure Your Trip"), for "added in …".
+  L.sectionOf = function (el) {
+    for (let box = el; box && box !== document.body; box = box.parentElement) {
+      const h = box.querySelector && box.querySelector('h1, h2, h3, h4, [role="heading"]');
+      if (h && !U.isOurs(h) && U.visible(h)) return U.short(U.text(h), 40);
+    }
+    return '';
+  };
+
   L.listen = function () {
     document.addEventListener('click', markTouched, true);
     document.addEventListener('change', markTouched, true);
     document.addEventListener('click', capturePick, true);
+    document.addEventListener('click', rememberClick, true);
   };
 
   // ---------------------------------------------------------------------------
@@ -152,10 +207,21 @@
       if (!(line.amount > 0) || !line.key) continue;
       const linked = linkedInput(line, snap);
       let item = session.items[line.key];
+      const isNew = !item || item.removed;
       if (!item) item = session.items[line.key] = { key: line.key, firstStep: idx, origin: 'unknown' };
+      // A new line right after a click: that click added it (and it's the user's choice).
+      const source = isNew && lastClick && Date.now() - lastClick.at < 6000 ? clickAdded(lastClick, line.label) : null;
+      if (source) {
+        L.sources.set(line.key, source);
+        item.via = { text: lastClick.text, section: lastClick.section };
+        if (item.origin === 'unknown') item.origin = 'user';
+        item.removed = false;
+      }
       item.label = line.label;
       item.amount = line.amount;
-      item.compulsory = !linked && line.controls.length === 0;
+      // No control on its row, and nobody clicked anything to add it: a compulsory charge. (An add-on the
+      // user added elsewhere on the page, like Yatra's "Add Now", isn't one.)
+      item.compulsory = !linked && line.controls.length === 0 && !item.via;
       if (item.origin !== 'user') {
         if (linked) item.origin = L.touched(linked.el) ? 'user' : 'site';
         else if (line.controls.some((c) => L.touched(c))) item.origin = 'user';

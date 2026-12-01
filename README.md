@@ -62,6 +62,8 @@ This is the prototype running on FlyCheapo's payment page, before and after one 
 - **One-tap "Fix it":** unticks add-ons, picks the free seat and declines extras, only after you tap.
 - **Honest Price card:** advertised vs about-to-pay vs fixed price, checked against the site's own total.
 - **Real price before you pick:** every result gets a **Real price?** button. Tap it on the flight you want and the agent walks only that flight through checkout in a background tab, stopping at the payment page to read the site's own total. It never fills payment fields or presses Pay, and hands the tab to you on a CAPTCHA, OTP or login wall. Tap **Continue** next to the real price to jump straight to that payment page with your details already filled in; the panel there flags the extras the site pre-selected so you can remove them before you pay. Once a site's hidden fees and pre-selected extras are known, every result shows its price at checkout and its honest price.
+- **Twin shopper:** after a real-price check, the backend opens two throwaway browsers (a brand-new visitor on a laptop, and one on a phone) that walk the same flight to the payment page. If they pay less for the flight itself, the panel says you're being priced personally and shows which line differs. Nothing opens in your browser, and twins never see your cookies or traveller details. Works end to end on FlyCheapo (`?mode=twins`); on Yatra a twin stops at the passenger form for now.
+- **How late that exact flight has been:** a chip under every result ("~42 min late on average · on time 14% · last 7 days"); hover it for each day. It's that flight number's own history from OpenSky, the free flight-tracking network: its take-off time against the schedule on each of the last 7 days. Never an airline average: with fewer than 3 days of data it says so. Needs a free OpenSky login on the backend. FlyCheapo's flights are fictional, so they show labelled demo data.
 - **Traveller Profile:** save passenger details once (up to four travellers, in English or Hindi) from the extension's popup. They stay in your browser and are filled into the airline's passenger form only during a real-price check you started.
 - **Voice alerts (ElevenLabs):** spoken warnings in English and Hindi for elderly and low-vision users.
 - **Complaint draft:** prepares a complaint for the National Consumer Helpline (1915), with the evidence attached.
@@ -135,7 +137,9 @@ With `ANTHROPIC_API_KEY` set it asks Claude through the Claude API (each check i
 
 **No extension?** Open <http://localhost:8080/demo-site/?agent=preview> to run the same agent inside the demo page, or use the hosted copy: <https://hack-abhinav.github.io/dark-pattern-buster/demo-site/?mode=traps&agent=preview>. The hosted copy calls the backend at `http://localhost:8000`, so run the backend on the same laptop (Chrome may ask once to allow local network access); without it, the two AI-checked traps show as "couldn't check".
 
-**Tests:** `cd backend && .venv/bin/python -m pytest` (27 tests).
+**Tests:** `cd backend && .venv/bin/python -m pytest` (38 tests).
+
+**Twin shopper + delays, end to end** (real Chrome with the extension, FlyCheapo on port 8080, backend on port 8000): `backend/.venv/bin/python tests/twins/flycheapo_e2e.py` and `... --honest`. The twins use Google Chrome (`CHROME_BIN` to change it), headless; set `DPB_TWIN_HEADLESS=0` if your Chrome quits headless runs. For per-flight delays on real airlines, create a free OpenSky account and set `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` before starting the backend; OpenSky's data is for non-commercial use.
 
 **Yatra browser tests**, run from the repo root with Node.js 18+ and Chrome or Chromium 137+:
 

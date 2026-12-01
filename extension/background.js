@@ -199,16 +199,24 @@ function tell(run, message) {
 function cleanResult(r) {
   const num = (n) => (typeof n === 'number' && isFinite(n) ? n : null);
   const status = ['ok', 'needs_user', 'failed'].includes(r.status) ? r.status : 'failed';
+  const lines = (list) => (Array.isArray(list) ? list : []).slice(0, 30).map((l) => ({
+    label: String(l.label || '').slice(0, 60),
+    amount: num(l.amount),
+    preselected: !!l.preselected
+  }));
+  // Prices at an earlier step (Yatra: the passenger form), so a twin that stops there can be compared.
+  const cp = r.checkpoint && typeof r.checkpoint === 'object' && num(r.checkpoint.total) ? {
+    step: String(r.checkpoint.step || '').slice(0, 40),
+    total: num(r.checkpoint.total),
+    lines: lines(r.checkpoint.lines)
+  } : null;
   return {
     status,
     total: num(r.total),
-    lines: (Array.isArray(r.lines) ? r.lines : []).slice(0, 30).map((l) => ({
-      label: String(l.label || '').slice(0, 60),
-      amount: num(l.amount),
-      preselected: !!l.preselected
-    })),
+    lines: lines(r.lines),
     reachedStep: String(r.reachedStep || '').slice(0, 40),
-    reason: String(r.reason || '').slice(0, 200)
+    reason: String(r.reason || '').slice(0, 200),
+    checkpoint: cp
   };
 }
 
@@ -227,7 +235,10 @@ function lookOne(run, msg, flight) {
       if (tabId != null) lookahead.jobs.delete(tabId);
       const result = cleanResult(Object.assign({ reachedStep: job.reachedStep }, raw));
       if (tabId != null) {
-        if (result.status === 'needs_user') {
+        if (run.twin) {
+          // A twin's throwaway browser: nobody to hand the tab to, and it must never come to the front.
+          await chrome.tabs.remove(tabId).catch(() => {});
+        } else if (result.status === 'needs_user') {
           // Hand the tab to the user, exactly as the site left it, with the agent's panel.
           await chrome.tabs.update(tabId, { active: true }).catch(() => {});
           await chrome.windows.update(run.windowId, { focused: true }).catch(() => {});
@@ -256,6 +267,23 @@ function lookOne(run, msg, flight) {
     }, (e) => finish({ status: 'failed', reason: 'Could not open a tab: ' + String((e && e.message) || e) }));
   });
 }
+
+// ---------------------------------------------------------------------------
+// Twin shopper: the same look-ahead, in a throwaway browser
+// ---------------------------------------------------------------------------
+//
+// The backend's twin runner (backend/app/twins.py) starts a fresh Chrome with this extension and calls
+// this over the DevTools protocol. It walks one flight to the payment page exactly like the user's own
+// look-ahead and returns the total, so the two prices can be compared. Only reachable through DevTools
+// on that throwaway browser: web pages and the message listener below can't call it.
+
+self.dpbTwinRun = async function ({ site, searchUrl, flight }) {
+  if (!/^https?:/.test(searchUrl || '') || !flight || !flight.id) return { status: 'failed', reason: 'bad twin request' };
+  const [win] = await chrome.windows.getAll({ windowTypes: ['normal'] });
+  const windowId = win ? win.id : (await chrome.windows.create({ url: 'about:blank', focused: false })).id;
+  const run = { requesterTabId: -1, windowId, index: 0, searchUrl, cancelled: false, cancel: null, twin: true };
+  return lookOne(run, { site, searchUrl }, flight);
+};
 
 // ---------------------------------------------------------------------------
 // Payment pages kept for "Continue"
