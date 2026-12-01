@@ -46,10 +46,17 @@ SYSTEM_PROMPT = (
     "CCPA Guidelines for Prevention and Regulation of Dark Patterns, 2023. The patterns are:\n"
     + "\n".join(f"- {key}: {desc}" for key, desc in PATTERNS.items())
     + "\n\nYou get the element's visible text and what kind of element it is. Decide which pattern it is, "
-    "or \"none\" if the wording is fair. Neutral text such as \"No thanks\" or \"Skip\" is \"none\". "
-    "For a checkbox, also work out what ticking it really does with marketing or add-ons: \"opt_in\" "
-    "(ticked means the shopper gets offers or the add-on) or \"opt_out\" (ticked means they don't). "
-    "Read double negatives carefully: \"do not want to not receive\" means \"want to receive\".\n\n"
+    "or \"none\" if the wording is fair:\n"
+    "- For confirm_shaming: flag ONLY when the decline/opt-out option uses guilt, fear, shame, ridicule, "
+    "self-deprecation, or implied foolishness (e.g. \"No, I don't care if my trip goes wrong\", "
+    "\"No thanks, I prefer paying full price\", \"I'll risk losing my baggage\"). Neutral or matter-of-fact "
+    "declines such as \"No thanks\", \"Skip\", \"Continue without add-ons\", \"No, I do not need travel insurance\", "
+    "or \"Maybe later\" MUST be \"none\".\n"
+    "- For trick_question (checkboxes): determine whether the instruction says \"tick/check\" or "
+    "\"uncheck/untick/deselect\", then resolve all negations in the condition (\"do not want to not receive\" = "
+    "\"want to receive\"; \"do not wish to stop receiving\" = \"wish to receive\"). Set checked_means to "
+    "\"opt_in\" if a TICKED box means the shopper gets offers or the add-on, or \"opt_out\" if a TICKED box "
+    "means they do not. Plain, clear opt-in wording like \"Send me offers\" is \"none\" with checked_means=\"opt_in\".\n\n"
     "Reply with one JSON object and nothing else:\n"
     '{"pattern": "<pattern key or none>", "confidence": "high" | "medium" | "low", '
     '"explanation": "<one plain sentence for a shopper, at most 25 words>", '
@@ -58,22 +65,28 @@ SYSTEM_PROMPT = (
 
 
 # ---------------------------------------------------------------------------
-# Local fallback heuristics (used when Bedrock is not available)
+# Local fallback heuristics (used when Claude API / Bedrock is not available)
 # ---------------------------------------------------------------------------
 
 DECLINE_START = re.compile(
-    r"^\s*(no|nah|nope|i don'?t|i do not|i'?d rather|i'?ll (risk|pass|take)|i (prefer|like) (paying|to pay)|continue without)\b",
+    r"^\s*(no|nah|nope|i don'?t|i do not|i'?d rather|i would rather|i'?ll (?:risk|pass|take)|"
+    r"i (?:prefer|like) (?:paying|to pay)|continue without|skip)\b",
     re.I,
 )
-NEUTRAL = re.compile(r"^\s*(no,?\s*thanks?|no thank you|not now|decline|cancel|skip( add-?ons| this)?)\s*\.?$", re.I)
+NEUTRAL = re.compile(
+    r"^\s*(no,?\s*thanks?|no thank you|not now|decline|cancel|maybe later|"
+    r"skip(?: add-?ons| this| extras)?|continue without (?:add-?ons|extras|insurance))\s*\.?$",
+    re.I,
+)
 SHAME_WORDS = re.compile(
-    r"\b(care|risk|regret|sorry|safety|safe|protect\w*|family|unprotected|wrong|stupid|miss out|"
-    r"hate|don'?t like|full price|paying more|lose|losing|danger|chances|alone)\b",
+    r"\b(care|risk|regret|sorry|safety|safe|protect\w*|family|unprotected|wrong|stupid|foolish|miss out|"
+    r"hate|don'?t like|full price|paying more|pay more|lose|losing|danger|chances|alone|waste|"
+    r"save money|saving money)\b",
     re.I,
 )
-NEGATION = re.compile(r"\b(not|don'?t|never|no)\b", re.I)
-WANT_VERB = re.compile(r"\b(receive|get|hear|subscribe|send|sign me up|want offers)\b", re.I)
-NEGATIVE_VERB = re.compile(r"\b(unsubscribe|opt[- ]?out|stop|avoid)\b", re.I)
+NEGATION = re.compile(r"\b(not|don'?t|never|no|without)\b", re.I)
+WANT_VERB = re.compile(r"\b(receive|receiving|get|hear|subscribe|send|sign me up|want offers|offers|emails|deals|promotions)\b", re.I)
+NEGATIVE_VERB = re.compile(r"\b(unsubscribe|opt[- ]?out|stop|avoid|decline|refuse)\b", re.I)
 
 
 def _local_confirm_shaming(text: str) -> dict:

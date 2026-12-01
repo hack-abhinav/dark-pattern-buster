@@ -13,7 +13,9 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import sqlite3
+import statistics
 import threading
 import time
 import uuid
@@ -37,6 +39,9 @@ def backend_name() -> str:
     return "dynamodb" if SITE_TABLE else "sqlite"
 
 
+_BASE_FARE_RE = re.compile(r"^\s*(base\s+fare|fare|ticket\s*(?:price|fare)?|flight\s+fare|airfare)\s*$", re.I)
+
+
 def _db() -> sqlite3.Connection:
     global _conn
     if _conn is None:
@@ -48,6 +53,12 @@ def _db() -> sqlite3.Connection:
             "CREATE TABLE IF NOT EXISTS ledger_lines (session TEXT, line TEXT, site TEXT, item TEXT, amount REAL,"
             " step TEXT, how_it_got_there TEXT, outcome TEXT, seen_at INTEGER, PRIMARY KEY (session, line))"
         )
+        _conn.execute(
+            "CREATE TABLE IF NOT EXISTS lookahead_results ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, site TEXT NOT NULL, advertised REAL NOT NULL,"
+            " total REAL NOT NULL, lines TEXT NOT NULL, seen_at INTEGER NOT NULL)"
+        )
+        _conn.execute("CREATE INDEX IF NOT EXISTS idx_lookahead_site ON lookahead_results(site)")
         _conn.commit()
     return _conn
 
@@ -78,8 +89,33 @@ def _to_dynamo(value):
     return value
 
 
+def _num(val: float):
+    v = round(float(val), 2)
+    return int(v) if v.is_integer() else v
+
+
+def empty_lookahead() -> dict:
+    return {
+        "reports": 0,
+        "average_over_advertised": 0,
+        "average_ratio": None,
+        "fees_seen": [],
+        "preselected_extras": [],
+    }
+
+
 def empty_profile(site: str) -> dict:
-    return {"site": site, "checkouts": 0, "tricks_seen": {}, "average_extra": 0, "late_fees": [], "sneaked_extras": [], "fairness_score": None, "updated": None}
+    return {
+        "site": site,
+        "checkouts": 0,
+        "tricks_seen": {},
+        "average_extra": 0,
+        "late_fees": [],
+        "sneaked_extras": [],
+        "fairness_score": None,
+        "updated": None,
+        "lookahead": empty_lookahead(),
+    }
 
 
 def fairness_score(findings: List[dict]) -> int:
@@ -93,13 +129,23 @@ def fairness_score(findings: List[dict]) -> int:
     return max(5, min(100, round(score)))
 
 
+def _merge_profile_defaults(site: str, loaded: dict) -> dict:
+    profile = empty_profile(site)
+    profile.update(loaded)
+    la = empty_lookahead()
+    if isinstance(loaded.get("lookahead"), dict):
+        la.update(loaded["lookahead"])
+    profile["lookahead"] = la
+    return profile
+
+
 def get_profile(site: str) -> dict:
     if SITE_TABLE:
         item = _table(SITE_TABLE).get_item(Key={"site": site}).get("Item")
-        return _from_dynamo(item) if item else empty_profile(site)
+        return _merge_profile_defaults(site, _from_dynamo(item)) if item else empty_profile(site)
     with _lock:
         row = _db().execute("SELECT data FROM site_profiles WHERE site = ?", (site,)).fetchone()
-    return json.loads(row[0]) if row else empty_profile(site)
+    return _merge_profile_defaults(site, json.loads(row[0])) if row else empty_profile(site)
 
 
 def _save_profile(profile: dict) -> None:
@@ -146,6 +192,115 @@ def apply_summary(summary: dict) -> dict:
     })
     _save_profile(profile)
     _save_lines(summary)
+    return profile
+
+
+def _aggregate_lines(bucket: Dict[str, dict], reports: int) -> List[dict]:
+    items = []
+    for entry in bucket.values():
+        items.append({
+            "label": entry["label"],
+            "typical_amount": _num(statistics.median(entry["amounts"])),
+            "count": entry["count"],
+            "frequency": round(entry["count"] / reports, 2),
+        })
+    items.sort(key=lambda x: (-x["count"], x["label"].lower()))
+    return items
+
+
+def apply_lookahead(result: dict) -> dict:
+    """Store one look-ahead price check in SQLite and fold stats into the site's profile.
+
+    Lines with a negative amount are discounts: they never count as fees or pre-selected
+    extras, and are collected separately as `discounts_seen` (typical_amount is the size
+    of the discount, as a positive number)."""
+    site = result["site"]
+    advertised = float(result["advertised"])
+    total = float(result["total"])
+    lines = result.get("lines") or []
+    now = int(time.time())
+
+    with _lock:
+        db = _db()
+        db.execute(
+            "INSERT INTO lookahead_results (site, advertised, total, lines, seen_at) VALUES (?, ?, ?, ?, ?)",
+            (site, advertised, total, json.dumps(lines), now),
+        )
+        db.commit()
+        rows = db.execute(
+            "SELECT advertised, total, lines FROM lookahead_results WHERE site = ? ORDER BY id ASC",
+            (site,),
+        ).fetchall()
+
+    reports = len(rows)
+    deltas = []
+    ratios = []
+    fees_bucket: Dict[str, dict] = {}
+    preselected_bucket: Dict[str, dict] = {}
+    discounts_bucket: Dict[str, dict] = {}
+
+    for row_adv, row_total, row_lines_json in rows:
+        deltas.append(row_total - row_adv)
+        if row_adv > 0:
+            ratios.append(row_total / row_adv)
+        seen_fees = set()
+        seen_preselected = set()
+        seen_discounts = set()
+        for line in json.loads(row_lines_json):
+            label = str(line.get("label") or "").strip()
+            amount = float(line.get("amount") or 0)
+            preselected = bool(line.get("preselected"))
+            if not label:
+                continue
+            key = label.lower()
+            if amount < 0:
+                entry = discounts_bucket.setdefault(key, {"label": label, "amounts": [], "count": 0})
+                entry["label"] = label
+                entry["amounts"].append(-amount)
+                if key not in seen_discounts:
+                    entry["count"] += 1
+                    seen_discounts.add(key)
+                continue
+            if amount == 0:
+                continue
+            if not preselected and _BASE_FARE_RE.match(label) and abs(amount - row_adv) < 1:
+                continue
+            target = preselected_bucket if preselected else fees_bucket
+            seen_set = seen_preselected if preselected else seen_fees
+            entry = target.setdefault(key, {"label": label, "amounts": [], "count": 0})
+            entry["label"] = label
+            entry["amounts"].append(amount)
+            if key not in seen_set:
+                entry["count"] += 1
+                seen_set.add(key)
+
+    fees_seen = _aggregate_lines(fees_bucket, reports)
+    preselected_extras = _aggregate_lines(preselected_bucket, reports)
+    discounts_seen = _aggregate_lines(discounts_bucket, reports)
+
+    profile = get_profile(site)
+    late = {fee["label"].lower(): fee for fee in (profile.get("late_fees") or [])}
+    for fee in fees_seen:
+        late[fee["label"].lower()] = {"label": fee["label"], "amount": fee["typical_amount"]}
+
+    sneaked = {fee["label"].lower(): fee for fee in (profile.get("sneaked_extras") or [])}
+    for extra in preselected_extras:
+        sneaked[extra["label"].lower()] = {"label": extra["label"], "amount": extra["typical_amount"]}
+
+    profile.update({
+        "late_fees": list(late.values()),
+        "sneaked_extras": list(sneaked.values()),
+        "lookahead": {
+            "reports": reports,
+            "average_over_advertised": _num(sum(deltas) / reports) if reports else 0,
+            "average_ratio": round(sum(ratios) / len(ratios), 4) if ratios else None,
+            "fees_seen": fees_seen,
+            "preselected_extras": preselected_extras,
+            "discounts_seen": discounts_seen,
+        },
+        "updated": now,
+    })
+    _save_profile(profile)
     return profile
 
 
