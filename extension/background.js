@@ -94,6 +94,8 @@ async function handle(msg, sender) {
     }
     case 'lookahead:continue':
       return continueToCheckout(msg, sender);
+    case 'twin:fresh-window':
+      return openAsNewVisitor(msg, sender);
     case 'lookahead:done': {
       const job = sender.tab && lookahead.jobs.get(sender.tab.id);
       if (job) job.finish(msg);
@@ -345,6 +347,32 @@ async function continueToCheckout(msg, sender) {
   // Start the agent's panel there, so it can flag what the site pre-selected before the user pays.
   chrome.tabs.sendMessage(tab.id, { type: 'lookahead:handover' }).catch(() => {});
   return { ok: true };
+}
+
+// The twin shopper found that a brand-new visitor on a laptop pays less: open the same search in a
+// private (incognito) window, which has none of this browser's cookies or history, so the site sees a
+// new visitor and quotes the twin's price. Only the requesting page's own site is opened.
+async function openAsNewVisitor(msg, sender) {
+  let url;
+  try {
+    url = new URL(String(msg.url || ''));
+    const from = new URL(sender.tab && sender.tab.url);
+    if (!/^https?:$/.test(url.protocol) || url.origin !== from.origin) throw new Error('other site');
+  } catch (e) {
+    return { error: 'bad request' };
+  }
+  try {
+    await chrome.windows.create({ url: url.href, incognito: true, focused: true });
+  } catch (e) {
+    // Private windows can be turned off (Chrome policy, some managed or child accounts).
+    return { error: 'private windows are turned off in this Chrome' };
+  }
+  // Whether this extension runs in private windows too (off unless allowed in chrome://extensions).
+  let extensionThere = false;
+  try {
+    extensionThere = !!(await chrome.extension.isAllowedIncognitoAccess());
+  } catch (e) { /* unknown: say it may be off */ }
+  return { ok: true, extensionThere };
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
