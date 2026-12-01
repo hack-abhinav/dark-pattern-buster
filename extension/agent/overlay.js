@@ -117,6 +117,8 @@
     .fbtn:disabled { cursor: default; opacity: .55; }
     .fbtn.go { background: #15803d; border-color: #15803d; color: #fff; }
     .fbtn.go:hover { background: #166534; border-color: #166534; color: #fff; }
+    .fbtn.fresh { background: #fff; border-color: #15803d; color: #15803d; }
+    .fbtn.fresh:hover { background: #15803d; border-color: #15803d; color: #fff; }
     .ftag { position: static; padding: 4px 9px; border-radius: 7px; background: #14213d; color: #fff; font: 600 12px/1.35 system-ui, sans-serif;
       white-space: nowrap; box-shadow: 0 4px 12px rgba(20,33,61,.3); pointer-events: auto; cursor: help; }
     .ftag:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
@@ -165,7 +167,10 @@
     .twins { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
     .twins li { border: 0; padding: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
     .twins li b { font-variant-numeric: tabular-nums; }
-    .twins li.you b { color: #e11d48; }
+    .twins li.you.more b { color: #e11d48; }
+    .twins li.you.less b { color: #15803d; }
+    .twinbtn { margin-top: 8px; width: 100%; border: 0; border-radius: 10px; padding: 9px 12px; font: inherit; font-weight: 800; font-size: 14px; cursor: pointer; background: #16a34a; color: #fff; }
+    .twinbtn:hover { background: #15803d; }
     .wording-review label, .wording-review select, .wording-review p { width: 100%; }
     .wording-review select { margin-top: 4px; }
   `;
@@ -344,8 +349,10 @@
       const held = checked && !DPB.state.readOnly ? fc.cards.filter((c) => c.held) : [];
       if (held.length) {
         const picked = held.some((c) => c.picked && c.picked.length);
+        const dearer = DPB.lookahead && DPB.lookahead.newVisitorPrice ? held.filter((c) => DPB.lookahead.newVisitorPrice(c.flightId)) : [];
         parts.push(`<p>Tap <b>Continue</b> next to ${held.length === 1 ? 'its' : 'a'} real price to go straight to the payment page I reached, with your details already filled in.${
-          picked ? ' That page still has the extras the site pre-selected, so remove them there before you pay.' : ''}</p>`);
+          picked ? ' That page still has the extras the site pre-selected, so remove them there before you pay.' : ''}${
+          dearer.length ? ` Continue keeps <b>your</b> price. To pay what a new visitor pays, tap <b>Book as a new visitor</b> instead.` : ''}</p>`);
       }
       if (active && la.status === 'ready') {
         parts.push(checked
@@ -569,7 +576,7 @@
     // Each twin is compared where both got to: the payment page, or an earlier step both recorded.
     const compared = (t.twins || []).filter((x) => x.compared != null);
     const you = compared.length ? compared[0].you_compared : t.you_honest != null ? t.you_honest : card.honest;
-    const rows = [`<li class="you"><span>You</span><b>${money(you)}</b></li>`].concat((t.twins || []).map((x) =>
+    const rows = [`<li class="you ${t.verdict === 'more' || t.verdict === 'less' ? t.verdict : ''}"><span>You</span><b>${money(you)}</b></li>`].concat((t.twins || []).map((x) =>
       `<li><span>${esc(x.label)}</span><b>${x.compared != null ? money(x.compared) : '—'}</b></li>`));
     const where = t.compared_at === 'payment' || !t.compared_at
       ? 'The price at the payment page for the flight itself, leaving out extras the site pre-ticked.'
@@ -586,13 +593,19 @@
     const failed = (t.twins || []).filter((x) => x.compared == null);
     let head = '';
     if (t.verdict === 'more') head = `<p class="warn">You're being charged ${money(t.gap)} more than a new visitor for ${name}. This site seems to price you personally (your cookies, history or device).</p>`;
-    else if (t.verdict === 'less') head = `<p class="ok">You pay ${money(t.gap)} less than a twin for ${name}. No sign you're being charged extra.</p>`;
+    else if (t.verdict === 'less') head = `<p class="ok">You pay ${money(t.gap)} less than a new visitor for ${name}. No sign you're being charged extra.</p>`;
     else if (t.verdict === 'same') head = `<p class="ok">A new visitor pays the same for ${name}. No personal pricing found.</p>`;
     else head = `<p class="warn">The twin shopper couldn't get a price to compare for ${name}.</p>`;
+    const nv = DPB.lookahead && DPB.lookahead.newVisitorPrice ? DPB.lookahead.newVisitorPrice(card.flightId) : null;
+    const fresh = nv && !DPB.state.readOnly
+      ? `<button class="twinbtn" data-fresh="${esc(card.flightId)}">Book at ${money(nv.price)} as a new visitor</button>
+        <p>Opens this search in a private window, where the site can't see your cookies or history. Pick ${name} there${
+          nv.at === 'payment' ? '' : ' and check the fare matches'}. Don't search it again and again: that can make you a returning visitor there too.</p>`
+      : '';
     return `<div class="twinblock"><div class="pline"><span>Twin shopper: ${name}</span></div>${head}<ul class="twins">${rows.join('')}</ul>
       <p>${where}</p>
       ${lineDiffs.length ? `<p>What differs: ${lineDiffs.slice(0, 3).join('; ')}.</p>` : ''}
-      ${failed.length ? `<p>${failed.map((x) => `${esc(x.label)}: ${esc(x.reason || x.status)}`).join(' ')}</p>` : ''}</div>`;
+      ${failed.length ? `<p>${failed.map((x) => `${esc(x.label)}: ${esc(x.reason || x.status)}`).join(' ')}</p>` : ''}${fresh}</div>`;
   }
 
   // One line of delay data for a flight's card, or null.
@@ -663,7 +676,7 @@
       const key = keyOf(item);
       let spot = forecastTags.find((t) => t.key === key);
       if (!spot) {
-        spot = { key, wrap: document.createElement('div'), btn: null, tag: null, go: null, delay: null };
+        spot = { key, wrap: document.createElement('div'), btn: null, tag: null, go: null, fresh: null, delay: null };
         spot.wrap.className = 'fwrap';
         layer.append(spot.wrap);
         forecastTags.push(spot);
@@ -719,7 +732,13 @@
             ? `<span class="twin bad">A new visitor pays ${money(card.honest - t.gap)} (you +${money(t.gap)})</span>`
             : `<span class="twin bad">A new visitor's fare is ${money(t.gap)} lower</span>`;
         }
-        else if (t && t.status === 'done' && (t.verdict === 'same' || t.verdict === 'less')) twin = '<span class="twin good">Same or less for a new visitor ✓</span>';
+        // "less" means the user pays less than a new visitor (the twin pays more), not the other way round.
+        else if (t && t.status === 'done' && t.verdict === 'less') {
+          twin = t.compared_at === 'payment'
+            ? `<span class="twin good">You pay ${money(t.gap)} less than a new visitor ✓</span>`
+            : `<span class="twin good">Your fare is ${money(t.gap)} lower than a new visitor's ✓</span>`;
+        }
+        else if (t && t.status === 'done' && t.verdict === 'same') twin = '<span class="twin good">A new visitor pays the same ✓</span>';
         const html = `Real price <b>${money(card.honest)}</b>${fee > 0 ? ` <small>incl. ${money(fee)} fee</small>` : ''}${twin}`;
         if (spot.tag.innerHTML !== html) spot.tag.innerHTML = html;
         if (tip && tip.owner === spot.tag) showBreakup(spot.tag, card); // keep an open breakdown up to date
@@ -763,6 +782,30 @@
         spot.go.title = `Go to the payment page I reached for this flight, with your details filled in. It shows ${money(card.checkout)}` +
           (picked ? `, including ${picked} that the site pre-selected. Remove those there before you pay.` : '.');
       }
+
+      // "As a new visitor": the laptop twin paid less, so offer the same search in a private window.
+      const nv = item.card && !DPB.state.readOnly && DPB.lookahead && DPB.lookahead.newVisitorPrice
+        ? DPB.lookahead.newVisitorPrice(item.card.flightId) : null;
+      if (nv && !spot.fresh) {
+        spot.fresh = document.createElement('button');
+        spot.fresh.className = 'fbtn fresh';
+        spot.fresh.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (spot.item.card) openAsNewVisitor(spot.item.card.flightId);
+        });
+        spot.wrap.append(spot.fresh);
+      } else if (!nv && spot.fresh) {
+        spot.fresh.remove();
+        spot.fresh = null;
+      }
+      if (spot.fresh) {
+        const label = `${money(nv.price)} as new visitor ›`;
+        if (spot.fresh.textContent !== label) spot.fresh.textContent = label;
+        spot.fresh.title = `A brand-new visitor on a laptop was quoted ${money(nv.price)} for this flight (you: ${money(nv.you)}). ` +
+          'Opens this search in a private window, where the site can\'t see your cookies or history.';
+      }
+      if (spot.go) spot.go.textContent = nv ? `Continue at ${money(item.card.honest)} ›` : 'Continue ›';
     }
     positionForecastTags();
   }
@@ -1085,6 +1128,13 @@
   // Events
   // ---------------------------------------------------------------------------
 
+  async function openAsNewVisitor(flightId) {
+    const res = await DPB.lookahead.openAsNewVisitor(flightId).catch(() => null);
+    if (!res || !res.ok) return flash(`Couldn't open a private window${res && res.error ? ` (${res.error})` : ''}. Open this page in an incognito window yourself to see the new-visitor price.`);
+    flash(res.extensionThere ? 'Opened a private window as a new visitor. Pick the same flight there.'
+      : 'Opened a private window as a new visitor. Pick the same flight there. (Dark Pattern Buster is off in private windows unless you allow it in chrome://extensions.)');
+  }
+
   function flash(message) {
     ui.message = message;
     O.render();
@@ -1141,8 +1191,9 @@
 
   async function onPanelClick(e) {
     if (e.target.closest('.switch')) return;
-    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead-retry],[data-profile],[data-remove],[data-line],[data-review-toggle],[data-review-wording],[data-price-report]');
+    const t = e.target.closest('[data-fresh],[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead-retry],[data-profile],[data-remove],[data-line],[data-review-toggle],[data-review-wording],[data-price-report]');
     if (!t) return;
+    if (t.hasAttribute('data-fresh')) return openAsNewVisitor(t.getAttribute('data-fresh'));
     if (t.hasAttribute('data-price-report')) {
       const alert = DPB.state.priceAlert;
       if (!alert) return;

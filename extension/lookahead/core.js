@@ -513,6 +513,21 @@
     onUpdateFn();
   };
 
+  // What the laptop twin (a brand-new visitor, same kind of device as the user) paid less than the user
+  // for this flight, or null. The phone twin doesn't count here: the user can't become a phone.
+  LA.newVisitorPrice = function (flightId) {
+    const t = LA.state.twins[flightId];
+    if (!t || t.status !== 'done' || t.verdict !== 'more') return null;
+    const x = (t.twins || []).find((tw) => tw.persona === 'new_visitor' && tw.compared != null && tw.you_compared != null);
+    return x && x.you_compared - x.compared >= 1 ? { price: x.compared, you: x.you_compared, at: x.compared_at } : null;
+  };
+
+  // "Book as a new visitor": open this search in a private window, where the site doesn't know the user.
+  LA.openAsNewVisitor = async function (flightId) {
+    if (!LA.newVisitorPrice(flightId) || !LA.state.searchUrl) return { error: 'nothing to open' };
+    return (await P.send({ type: 'twin:fresh-window', url: LA.state.searchUrl })) || { error: 'no reply' };
+  };
+
   // The user tapped "Real price" on one flight: take only that flight to the payment page.
   LA.start = async function (flightId) {
     if (LA.state.status !== 'ready' || !flightId) return;
