@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from classifier import CATEGORIES, Suggestion
+from classifier import CATEGORIES, Suggestion, close_range
 from staged_diff import Change, display_path, excluded_from_claude
 
 
@@ -90,7 +90,7 @@ def refine(suggestion: Suggestion, changes: list[Change]) -> Suggestion:
 
     scores = suggestion.scores
     highest = max(scores.values())
-    close = sum(points > 0 and highest - points <= max(2, highest // 10) for points in scores.values()) > 1
+    close = sum(points > 0 and highest - points <= close_range(highest) for points in scores.values()) > 1
     if prefix != suggestion.prefix and (close or suggestion.groups):
         return suggestion
     if prefix != suggestion.prefix:

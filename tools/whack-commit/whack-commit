@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env sh
 set -eu
 
 tool_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)

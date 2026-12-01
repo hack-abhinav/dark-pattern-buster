@@ -6,6 +6,18 @@ import re
 import subprocess
 
 
+@dataclass(frozen=True)
+class Hunk:
+    offset: int
+    added: int
+    removed: int
+    heading: str
+
+    @property
+    def size(self) -> int:
+        return self.added + self.removed
+
+
 @dataclass
 class Change:
     path: str
@@ -16,6 +28,7 @@ class Change:
     binary: bool = False
     regular: bool = True
     lines: list[tuple[str, str]] = field(default_factory=list)
+    hunks: list[Hunk] = field(default_factory=list)
 
 
 def git(*args: str, check: bool = True) -> bytes:
@@ -24,14 +37,20 @@ def git(*args: str, check: bool = True) -> bytes:
     ).stdout
 
 
+DIFF_OPTIONS = (
+    "--raw", "--numstat", "--patch", "-z", "--no-color", "--no-ext-diff",
+    "--no-textconv", "--no-relative", "--find-renames", "--ignore-submodules=none",
+    "--submodule=short", "--unified=0", "--output-indicator-new=+",
+    "--output-indicator-old=-", "--output-indicator-context= ", "--",
+)
+HUNK_HEADER = re.compile(rb"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?: (.*))?$")
+
+
 def read_changes() -> list[Change]:
-    output = git(
-        "diff", "--cached", "--raw", "--numstat", "--patch", "-z",
-        "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--find-renames",
-        "--ignore-submodules=none", "--submodule=short", "--unified=0",
-        "--output-indicator-new=+", "--output-indicator-old=-",
-        "--output-indicator-context= ", "--",
-    )
+    return parse_diff(git("diff", "--cached", *DIFF_OPTIONS))
+
+
+def parse_diff(output: bytes) -> list[Change]:
     metadata, _, patch = output.partition(b"\0\0")
     records = iter(metadata.split(b"\0"))
     changes = []
@@ -69,22 +88,22 @@ def read_changes() -> list[Change]:
             if b"\0" in section:
                 change.binary = True
             if not change.binary and change.regular:
-                change.lines = changed_lines(section)
+                read_hunks(change, section)
     return changes
 
 
-def changed_lines(section: bytes) -> list[tuple[str, str]]:
-    lines = []
-    in_hunk = False
+def read_hunks(change: Change, section: bytes) -> None:
     for line in section.split(b"\n"):
-        if line.startswith(b"@@ "):
-            in_hunk = True
-        elif in_hunk and line[:1] in (b"+", b"-"):
-            # Bound the retained data even for minified one-line changes.
-            lines.append((chr(line[0]), line[1:2001].decode("utf-8", "replace")))
-            if len(lines) == 200:
-                break
-    return lines
+        match = HUNK_HEADER.match(line)
+        if match:
+            removed, added, heading = match.groups()
+            change.hunks.append(Hunk(
+                len(change.lines), int(added or 1), int(removed or 1),
+                (heading or b"").decode("utf-8", "replace"),
+            ))
+        elif change.hunks and line[:1] in (b"+", b"-"):
+            # Bound the retained width of minified one-line changes.
+            change.lines.append((chr(line[0]), line[1:2001].decode("utf-8", "replace")))
 
 
 def display_path(path: str) -> str:

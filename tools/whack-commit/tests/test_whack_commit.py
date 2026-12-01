@@ -13,7 +13,7 @@ sys.path.insert(0, str(TOOL))
 
 import claude
 from classifier import CATEGORIES, classify
-from staged_diff import read_changes
+from staged_diff import DIFF_OPTIONS, parse_diff, read_changes
 
 
 def git(*args, check=True, env=None):
@@ -87,7 +87,97 @@ def test_existing_file_with_new_route_scores_as_feature(repo):
     stage({"src/routes.py": "router.get('/status', status)\n"})
     git("commit", "-qm", "status route")
     stage({"src/routes.py": "router.get('/status', status)\nrouter.get('/fare-quote', quote)\n"})
-    assert classify(read_changes()).subject == "whack: add fare quote"
+    assert classify(read_changes()).subject == "whack: add GET fare-quote endpoint"
+
+
+@pytest.mark.parametrize(("revision", "title", "expected"), [
+    ("5af1d77ad85a3e384a9ba9a4d1f61174d4036b18", "Add traveller profile to Chrome extension", "whack"),
+    ("0295869f84126888057cbc3a849809e028f4a1d0", "Add POST /lookahead-result", "whack"),
+    ("99a4fa6dbe656c6c2b791045af872760d5ac632f", "Tidy the README test notes", "scribble"),
+    ("4356d4ae0699b9af8339ebd39966706ab391147e", "Accept discount lines in POST /lookahead-result", "unbreak"),
+], ids=["traveller-profile", "lookahead-endpoint", "readme-test-notes", "lookahead-discounts"])
+def test_classification_replays_main_history(revision, title, expected):
+    parent = f"{revision}^"
+    source = ["git", "-C", str(ROOT)]
+    if git("-C", str(ROOT), "cat-file", "-e", parent, check=False).returncode:
+        pytest.skip(f"History for {revision[:7]} is unavailable in this checkout")
+    assert git("-C", str(ROOT), "show", "-s", "--format=%s", revision).stdout.startswith(title)
+    patch = subprocess.check_output([*source, "diff", parent, revision, *DIFF_OPTIONS])
+    result = classify(parse_diff(patch))
+    assert result.prefix == expected, result.subject
+    if title.startswith("Add POST"):
+        assert result.description == "add POST lookahead-result endpoint"
+
+
+def test_plain_script_and_typescript_declarations(repo):
+    stage({
+        "extension/checkout.ts": (
+            "export const defaultFare = 10;\n"
+            "function quoteFare() { return defaultFare; }\n"
+            "async function loadQuote() { return quoteFare(); }\n"
+            "const renderQuote = (quote: number) => quote.toString();\n"
+            "let formatFare = async (fare: number): Promise<string> => fare.toFixed(2);\n"
+            "const submitQuote = function (quote: number) { return quote; };\n"
+            "class Checkout {\n"
+            "  async startCheckout(quote: number): Promise<number> {\n"
+            "    if (quote < 0) { return 0; }\n"
+            "    return quote;\n"
+            "  }\n"
+            "}\n"
+            "chrome.runtime.onMessage.addListener((request) => loadQuote());\n"
+        ),
+    })
+    result = classify(read_changes())
+    assert {item.name for item in result.files[0].declarations} == {
+        "defaultFare", "quoteFare", "loadQuote", "renderQuote", "formatFare", "submitQuote",
+        "Checkout", "startCheckout", "runtime message listener",
+    }
+    assert result.prefix == "whack"
+
+
+@pytest.mark.parametrize("new_file", [True, False], ids=["new-script", "large-modified-script"])
+def test_continue_feature_outweighs_small_html_edit(repo, new_file):
+    baseline = "const ledger = [];\n"
+    initial = {"extension/popup.html": "<main>Review fare</main>\n"}
+    if not new_file:
+        initial["extension/ledger.js"] = baseline
+    stage(initial)
+    git("commit", "-qm", "show fare review")
+    workflow = (
+        "function continueCheckout(fare) {\n"
+        "  try {\n"
+        "    if (fare === null) { return; }\n"
+        + "    ledger.push(fare);\n" * 200
+        + "  } catch (error) { return; }\n}\n"
+    )
+    stage({
+        "extension/ledger.js": baseline + workflow,
+        "extension/popup.html": initial["extension/popup.html"] + "<button>Continue</button>\n",
+    })
+    result = classify(read_changes())
+    assert result.scores["unbreak"] == 0
+    assert result.scores["whack"] > result.scores["polish"]
+    assert result.subject == "whack: add continue checkout in extension ledger"
+
+
+def test_small_null_check_in_modified_file_scores_as_bug_fix(repo):
+    stage({"src/checkout.py": "def total(subtotal):\n    if subtotal is None:\n"
+                              "        return 0\n    return subtotal\n"})
+    assert classify(read_changes()).prefix == "unbreak"
+
+
+def test_numbered_document_title_uses_meaningful_name(repo):
+    stage({"docs/08-real-site-recon.md": "# Reconnaissance\n"})
+    assert classify(read_changes()).subject == "scribble: document real site recon"
+
+
+def test_largest_new_declaration_names_feature(repo):
+    stage({"src/checkout.js": "function quote() { return 1; }\n"
+                              "function calculateFare() {\n"
+                              "  const subtotal = quote();\n"
+                              "  const taxes = subtotal * 0.2;\n"
+                              "  return subtotal + taxes;\n}\n"})
+    assert classify(read_changes()).subject == "whack: calculate fare in checkout"
 
 
 def test_supporting_docs_and_tests_stay_with_feature(repo):
@@ -98,7 +188,7 @@ def test_supporting_docs_and_tests_stay_with_feature(repo):
            for variant in range(12)},
     })
     result = classify(read_changes())
-    assert result.subject == "whack: add yatra fare adapter"
+    assert result.subject == "whack: adapt yatra fare"
     assert result.scores["scribble"] == result.scores["checkpoint"] == 1
     assert result.groups == {}
     assert {file.prefix for file in result.files} == {"scribble", "checkpoint", "whack"}
@@ -228,10 +318,10 @@ def test_editor_gets_subject_scores_and_file_reasons(hooked):
     editor = mock_editor(hooked, "Path('editor-transcript').write_bytes(path.read_bytes())\n")
     git(*editor, "commit", "-q")
     transcript = Path("editor-transcript").read_text()
-    assert transcript.startswith("whack: add yatra fare adapter\n")
+    assert transcript.startswith("whack: adapt yatra fare\n")
     assert "# Scores:" in transcript and "# Runner-up categories:" in transcript
     assert "#   docs/yatra_fares.md -> scribble (documentation path, supports " in transcript
-    assert git("log", "-1", "--format=%B").stdout.strip() == "whack: add yatra fare adapter"
+    assert git("log", "-1", "--format=%B").stdout.strip() == "whack: adapt yatra fare"
 
 
 def test_editor_split_command_handles_literal_paths_without_head(repo):
@@ -264,14 +354,14 @@ def test_signoff_is_kept_with_generated_subject(hooked):
     editor = mock_editor(hooked, "assert 'Signed-off-by: Test Developer' in path.read_text()\n")
     git(*editor, "commit", "-qs")
     assert git("log", "-1", "--format=%B").stdout.strip() == (
-        "whack: add yatra fare adapter\n\nSigned-off-by: Test Developer <developer@example.test>"
+        "whack: adapt yatra fare\n\nSigned-off-by: Test Developer <developer@example.test>"
     )
 
 
 def test_trailer_only_message_gets_its_own_subject(hooked):
     trailer = "Co-Authored-By: Pat <pat@example.test>"
     git("commit", "-qm", trailer)
-    assert git("log", "-1", "--format=%B").stdout.strip() == f"whack: add yatra fare adapter\n\n{trailer}"
+    assert git("log", "-1", "--format=%B").stdout.strip() == f"whack: adapt yatra fare\n\n{trailer}"
 
 
 def test_already_prefixed_message_stays_as_written(hooked, monkeypatch):
@@ -285,7 +375,7 @@ def test_strict_rejects_and_skip_overrides(hooked, monkeypatch):
     monkeypatch.setenv("WHACK_STRICT", "1")
     result = git("commit", "-qm", "add fare adapter", check=False)
     assert result.returncode != 0
-    assert "Suggested subject: whack: add yatra fare adapter" in result.stderr
+    assert "Suggested subject: whack: adapt yatra fare" in result.stderr
     monkeypatch.setenv("WHACK_SKIP", "1")
     git("commit", "-qm", "add fare adapter")
     assert git("log", "-1", "--format=%s").stdout.strip() == "add fare adapter"
@@ -303,7 +393,7 @@ def test_custom_comment_prefix(hooked):
     editor = mock_editor(hooked, "assert '! Scores:' in path.read_text()\n")
     git("config", "core.commentChar", "!")
     git(*editor, "commit", "-q")
-    assert git("log", "-1", "--format=%B").stdout.strip() == "whack: add yatra fare adapter"
+    assert git("log", "-1", "--format=%B").stdout.strip() == "whack: adapt yatra fare"
 
 
 def test_merge_keeps_custom_subject_in_strict_mode(hooked, monkeypatch):
@@ -329,6 +419,17 @@ def test_squash_commit_keeps_subject(hooked, monkeypatch):
 def test_amend_reuses_existing_subject(hooked):
     git("commit", "--amend", "--no-edit", "-q")
     assert git("log", "-1", "--format=%s").stdout.strip() == "initial checkout"
+
+
+def test_message_only_amend_keeps_supplied_subject_in_strict_mode(hooked, monkeypatch):
+    git("commit", "-qm", "whack: add fare adapter")
+    tree = git("rev-parse", "HEAD^{tree}").stdout
+    monkeypatch.setenv("WHACK_STRICT", "1")
+    message = "clarify the fare adapter\n\nCo-Authored-By: Pat <pat@example.test>"
+    result = git("commit", "--amend", "-qm", message)
+    assert result.stderr == ""
+    assert git("log", "-1", "--format=%B").stdout.strip() == message
+    assert git("rev-parse", "HEAD^{tree}").stdout == tree
 
 
 @pytest.mark.parametrize("subject", ["fixup! initial checkout", "Revert \"initial checkout\""])

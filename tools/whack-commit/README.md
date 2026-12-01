@@ -41,7 +41,7 @@ linked worktree, the installer sets the path for that worktree.
 
 ### pre-commit
 
-With pre-commit 3.2 or newer and a Python 3.10+ `python` command on `PATH`, add
+With pre-commit 3.2 or newer and Python 3.10+ on `PATH`, add
 this entry to the consuming repository's `.pre-commit-config.yaml`. Use a commit
 SHA or tag that contains the hook manifest.
 
@@ -82,16 +82,22 @@ editing. Git's standard editor cleanup removes the comments.
 
 The hooks pass through merge and squash commits, reused commit messages
 including `git commit --amend --no-edit`, and Git's `Merge`, `Revert`,
-`fixup!`, `squash!`, and `amend!` subjects. Git reports `--amend -m` with
-the same hook arguments as `-m`. Set `WHACK_SKIP=1` to bypass the hooks for
-that invocation if you want to reuse an unprefixed subject.
+`fixup!`, `squash!`, and `amend!` subjects. A message-only amend
+(`git commit --amend -m …`) keeps the supplied message. Git exposes the
+same hook arguments when creating an empty commit with `-m` on an existing
+branch, so the same rule applies there.
 
 ## Classification
 
-The offline classifier always runs. It scores paths and extensions, staged
-adds and renames, line counts, new declarations and routes, and keywords in
-added lines. It uses a changed file or new declaration to write a lowercase,
-imperative description of up to 60 characters.
+The offline classifier scores file paths, renames, declarations, routes, and
+keywords in the staged changes. Each file's scores are multiplied by
+`min(1 + changed_lines / 20, 4)`, counting additions and deletions. Try/catch
+and null checks contribute to `unbreak` when they appear in a small hunk of
+a modified file with at most 30 added lines.
+
+The subject names a new endpoint first, then the largest new declaration,
+then the changed file and its context. Descriptions use an imperative verb,
+fit within 60 characters, and capitalize HTTP methods in route names.
 
 If scores are within two points or 10% of the leader, whichever range is
 larger, the classifier prefers this order:
@@ -129,20 +135,20 @@ Captured from a test repository after staging a fare adapter and its
 supporting docs and test.
 
 ```text
-whack: add yatra fare adapter
+whack: adapt yatra fare
 
 # wHACKiest suggestion
-# Scores: whack=10, unbreak=0, polish=0, brainwave=0, experiment=0, blueprint=0, scribble=1, tune=0, checkpoint=1
+# Scores: whack=11, unbreak=0, polish=0, brainwave=0, experiment=0, blueprint=0, scribble=1, tune=0, checkpoint=1
 # Runner-up categories:
 #   checkpoint: test or spec path
 #   scribble: documentation path
 # Files:
 #   docs/yatra_fares.md -> scribble (documentation path, supports src/yatra_fare_adapter.py)
-#   src/yatra_fare_adapter.py -> whack (new file, new declaration or route)
+#   src/yatra_fare_adapter.py -> whack (new file, new declarations)
 #   tests/test_yatra_fare_adapter.py -> checkpoint (test or spec path, supports src/yatra_fare_adapter.py)
 ```
 
-Saving that message commits `whack: add yatra fare adapter`.
+Saving that message commits `whack: adapt yatra fare`.
 
 ## Tests
 
@@ -151,4 +157,5 @@ python -m pip install pytest
 python -m pytest tools/whack-commit/tests
 ```
 
-The tests create temporary Git repositories and run without an API key.
+The tests run without an API key. They use temporary Git repositories for
+hook behavior and replay representative commits from the checkout's history.

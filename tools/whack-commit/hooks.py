@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 """Command line and git hooks for wHACKiest commit messages."""
 
 import argparse
@@ -11,7 +11,7 @@ import sys
 
 from classifier import CATEGORIES, Suggestion, classify
 from claude import refine
-from staged_diff import display_path, git, read_changes
+from staged_diff import Change, display_path, git, read_changes
 
 
 VALID = re.compile(rf"^(?:{'|'.join(CATEGORIES)}): .+")
@@ -23,8 +23,9 @@ TRAILER = re.compile(
 )
 
 
-def suggest() -> Suggestion:
-    changes = read_changes()
+def suggest(changes: list[Change] | None = None) -> Suggestion:
+    if changes is None:
+        changes = read_changes()
     return refine(classify(changes), changes)
 
 
@@ -73,7 +74,7 @@ def restore_command(paths: list[str]) -> str:
 def comments(suggestion: Suggestion, comment: str) -> list[str]:
     lines = [
         "wHACKiest suggestion",
-        "Scores: " + ", ".join(f"{prefix}={points}" for prefix, points in suggestion.scores.items()),
+        "Scores: " + ", ".join(f"{prefix}={points:g}" for prefix, points in suggestion.scores.items()),
     ]
     if suggestion.secondary:
         lines.append("Runner-up categories:")
@@ -121,7 +122,13 @@ def prepare(path: Path, source: str | None, commit_object: str | None) -> int:
     if SPECIAL.match(current) or (source == "message" and VALID.fullmatch(current)):
         return 0
 
-    suggestion = suggest()
+    changes = read_changes()
+    if source == "message" and not changes and git("rev-parse", "--verify", "HEAD", check=False):
+        # Git exposes message-only amends and explicit empty commits identically.
+        marker.touch()
+        return 0
+
+    suggestion = suggest(changes)
     if source == "message":
         if os.getenv("WHACK_STRICT") == "1":
             print(f"wHACKiest: missing a valid prefix. Suggested subject: {suggestion.subject}", file=sys.stderr)
