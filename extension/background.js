@@ -92,6 +92,8 @@ async function handle(msg, sender) {
       });
       return { ok: true };
     }
+    case 'lookahead:continue':
+      return continueToCheckout(msg, sender);
     case 'lookahead:done': {
       const job = sender.tab && lookahead.jobs.get(sender.tab.id);
       if (job) job.finish(msg);
@@ -115,10 +117,11 @@ async function handle(msg, sender) {
 // Look-ahead: walk the flight the user tapped to the page before payment
 // ---------------------------------------------------------------------------
 //
-// The flight gets its own inactive tab that loads the search, runs the site's adapter
-// (lookahead/core.js) and is closed again. Only one tab works at a time: a newer request cancels the one
-// in progress. If the site shows a CAPTCHA, OTP, login wall or "unusual activity" page, that tab is
-// brought to the front for the user. Results go back to the tab that asked; price lines (never
+// The flight gets its own inactive tab that loads the search and runs the site's adapter
+// (lookahead/core.js). If it reaches the payment page the tab is kept for "Continue"; otherwise it
+// is closed. Only one tab works at a time: a newer request cancels the one in progress. If the site
+// shows a CAPTCHA, OTP, login wall or "unusual activity" page, that tab is brought to the front for
+// the user. Results go back to the tab that asked; price lines (never
 // passenger details) go to the backend.
 
 const LOOKAHEAD_MAX = 1; // only the flight the user tapped
@@ -225,9 +228,14 @@ function lookOne(run, msg, flight) {
       const result = cleanResult(Object.assign({ reachedStep: job.reachedStep }, raw));
       if (tabId != null) {
         if (result.status === 'needs_user') {
-          // Hand the tab to the user, exactly as the site left it.
+          // Hand the tab to the user, exactly as the site left it, with the agent's panel.
           await chrome.tabs.update(tabId, { active: true }).catch(() => {});
           await chrome.windows.update(run.windowId, { focused: true }).catch(() => {});
+          chrome.tabs.sendMessage(tabId, { type: 'lookahead:handover' }).catch(() => {});
+        } else if (result.status === 'ok') {
+          // Keep the payment page (details filled in) for the results page's "Continue" button.
+          await holdTab({ tabId, requesterTabId: run.requesterTabId, searchUrl: run.searchUrl, flightId: flight.id });
+          result.held = true;
         } else {
           await chrome.tabs.remove(tabId).catch(() => {});
         }
@@ -248,6 +256,83 @@ function lookOne(run, msg, flight) {
     }, (e) => finish({ status: 'failed', reason: 'Could not open a tab: ' + String((e && e.message) || e) }));
   });
 }
+
+// ---------------------------------------------------------------------------
+// Payment pages kept for "Continue"
+// ---------------------------------------------------------------------------
+//
+// After a successful check, its tab stays open on the payment page with the user's details filled in.
+// "Continue" on the results page switches to it; the user goes on from there and pays themselves.
+// Kept in chrome.storage.session, because Chrome stops an idle service worker. At most HELD_MAX per
+// results page (oldest closed first); all close with the results page.
+
+const HELD_KEY = 'lookahead:held';
+const HELD_MAX = 3;
+let heldQueue = Promise.resolve();
+
+// Read-modify-write of the held list, one at a time. edit(list) returns the new list.
+function editHeld(edit) {
+  const result = heldQueue.then(async () => {
+    const list = (await chrome.storage.session.get(HELD_KEY))[HELD_KEY] || [];
+    const next = await edit(list.slice());
+    await chrome.storage.session.set({ [HELD_KEY]: next });
+    return next;
+  });
+  heldQueue = result.catch(() => {});
+  return result;
+}
+
+function holdTab(entry) {
+  return editHeld((list) => {
+    const close = [];
+    // A newer check of the same flight replaces the older tab.
+    let next = list.filter((h) => {
+      const same = h.requesterTabId === entry.requesterTabId && h.flightId === entry.flightId;
+      if (same) close.push(h.tabId);
+      return !same;
+    });
+    next.push(Object.assign({ at: Date.now() }, entry));
+    const mine = next.filter((h) => h.requesterTabId === entry.requesterTabId);
+    for (const h of mine.slice(0, Math.max(0, mine.length - HELD_MAX))) close.push(h.tabId);
+    next = next.filter((h) => !close.includes(h.tabId));
+    close.forEach((id) => chrome.tabs.remove(id).catch(() => {}));
+    return next;
+  });
+}
+
+async function continueToCheckout(msg, sender) {
+  if (!sender.tab) return { error: 'bad request' };
+  let found = null;
+  await editHeld((list) => list.filter((h) => {
+    if (h.requesterTabId === sender.tab.id && h.flightId === msg.flightId) {
+      found = h;
+      return false;
+    }
+    return true;
+  }));
+  const tab = found && (await chrome.tabs.get(found.tabId).catch(() => null));
+  if (!tab) return { error: 'That checkout tab is closed.' };
+  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  // Start the agent's panel there, so it can flag what the site pre-selected before the user pays.
+  chrome.tabs.sendMessage(tab.id, { type: 'lookahead:handover' }).catch(() => {});
+  return { ok: true };
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  editHeld((list) => list.filter((h) => {
+    if (h.tabId === tabId) {
+      // The user closed a kept payment page: the results page drops its "Continue" button.
+      chrome.tabs.sendMessage(h.requesterTabId, { type: 'lookahead:released', searchUrl: h.searchUrl, flightId: h.flightId }).catch(() => {});
+      return false;
+    }
+    if (h.requesterTabId === tabId) {
+      chrome.tabs.remove(h.tabId).catch(() => {});
+      return false;
+    }
+    return true;
+  })).catch(() => {});
+});
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   const job = lookahead.jobs.get(tabId);

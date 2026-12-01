@@ -195,6 +195,7 @@
       site: job.site,
       memo: job.memo || {}, // kept by the background across page loads of this tab (no personal data in here)
       profile: null,
+      status: null, // how stop() ended this tab: "ok" | "needs_user" | "failed"
       get stopped() {
         return stopped;
       },
@@ -310,7 +311,9 @@
       async stop(status, reason, extra) {
         if (stopped) return;
         stopped = true;
+        ctx.status = status;
         const e = extra || {};
+        ctx.lines = e.lines || [];
         await P.send({
           type: 'lookahead:done',
           status,
@@ -332,9 +335,18 @@
     return jobPromise;
   };
 
+  // Runs the adapter in a look-ahead tab. Once the tab is handed to the user (they tapped "Continue", or the
+  // site needs them) it resolves to what the agent there should know: the flight, and the price lines the
+  // site pre-selected on the way (so they're flagged and can be removed). Resolves to null otherwise.
   LA.runWorker = async function (job) {
     const ctx = makeCtx(job);
     const adapter = LA.adapterFor(location.href);
+    // Listen from the start: the background may hand the tab over right after stop().
+    const handedOver = new Promise((resolve) => {
+      chrome.runtime.onMessage.addListener((msg) => {
+        if (msg && msg.type === 'lookahead:handover') resolve(true);
+      });
+    });
     const alive = setInterval(() => P.send({ type: 'lookahead:alive' }), 10000);
     try {
       if (!adapter) return await ctx.stop('failed', 'No look-ahead adapter for ' + location.host + '.');
@@ -348,6 +360,12 @@
     } finally {
       if (ctx.stopped) clearInterval(alive);
     }
+    if (!ctx.stopped || (ctx.status !== 'ok' && ctx.status !== 'needs_user')) return null;
+    await handedOver;
+    return {
+      flight: job.flight,
+      preselected: (ctx.lines || []).filter((l) => l.preselected && l.amount > 0).map((l) => ({ label: l.label, amount: l.amount }))
+    };
   };
 
   // ---------------------------------------------------------------------------
@@ -431,6 +449,13 @@
     if (listening) return;
     listening = true;
     chrome.runtime.onMessage.addListener((msg) => {
+      if (msg && msg.type === 'lookahead:released' && msg.searchUrl === LA.state.searchUrl) {
+        const r = LA.state.results[msg.flightId];
+        if (r) r.held = false;
+        saveCache();
+        onUpdateFn();
+        return;
+      }
       if (!msg || msg.type !== 'lookahead:result' || msg.searchUrl !== LA.state.searchUrl) return;
       LA.state.results[msg.flightId] = msg;
       LA.state.last = msg;
@@ -447,6 +472,22 @@
   LA.retry = function () {
     if (LA.state.status !== 'failed') return;
     LA.state.status = 'ready';
+    onUpdateFn();
+  };
+
+  // The user tapped "Continue" on a checked flight: switch to the payment page the look-ahead reached,
+  // with their details already filled in. If that tab is gone, the flight can be checked again.
+  LA.continue = async function (flightId) {
+    const r = LA.state.results[flightId];
+    if (!r || !r.held) return;
+    const res = await P.send({ type: 'lookahead:continue', flightId });
+    if (res && res.ok) {
+      r.held = false;
+    } else {
+      delete LA.state.results[flightId];
+      LA.state.last = { status: 'closed', flightId };
+    }
+    saveCache();
     onUpdateFn();
   };
 
@@ -493,8 +534,10 @@
       const r = LA.state.results[f.id];
       const card = live.find((c) => c.id === f.id);
       if (!r || r.status !== 'ok' || !card) continue;
-      const extras = (r.lines || []).filter((l) => l.preselected && l.amount > 0).reduce((s, l) => s + l.amount, 0);
-      cards.push({ el: card.el, priceEl: card.priceEl, advertised: f.advertised, checkout: r.total, honest: r.total - extras });
+      const picked = (r.lines || []).filter((l) => l.preselected && l.amount > 0);
+      const extras = picked.reduce((s, l) => s + l.amount, 0);
+      cards.push({ el: card.el, priceEl: card.priceEl, advertised: f.advertised, checkout: r.total, honest: r.total - extras,
+        flightId: f.id, held: !!r.held, picked: picked.map((l) => ({ label: l.label, amount: l.amount })) });
     }
 
     const sneaked = new Map();

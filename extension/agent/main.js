@@ -18,16 +18,19 @@
   root.setAttribute('data-dpb', DPB.platform.isExtension ? 'extension' : 'preview');
 
   // A tab the look-ahead opened to walk one flight to the payment page: run that, not the agent.
+  // Once the tab is handed to the user ("Continue", or the site needs them), the agent starts here too.
   const lookahead = DPB.lookahead; // absent in the demo preview and the popup's read-only check
+  let handover = null;
   if (lookahead) {
     const job = await lookahead.job();
-    if (job) return lookahead.runWorker(job);
+    if (job && !(handover = await lookahead.runWorker(job))) return;
   }
 
   DPB.state.readOnly = !!window.DPB_READ_ONLY;
   DPB.state.lang = (await DPB.platform.settings()).lang;
 
   await DPB.ledger.init();
+  if (handover) DPB.ledger.seedFromLookahead(handover);
   DPB.ledger.listen();
 
   const rescan = DPB.util.schedule(scan, 700);

@@ -18,7 +18,7 @@
   let layer = null; // highlights
   let panel = null;
   const markers = new Map(); // finding id → marker elements
-  let forecastTags = []; // [{ key, item, wrap, btn, tag }] real-price tags and buttons on listing pages
+  let forecastTags = []; // [{ key, item, wrap, btn, tag, go }] real-price tags and buttons on listing pages
   const ui = { collapsed: false, complaint: false, busy: false, message: null, open: null, earlier: false };
   let onFix = null;
   let onUndo = null;
@@ -115,6 +115,8 @@
       font: 700 12px/1.35 system-ui, sans-serif; box-shadow: 0 4px 12px rgba(20,33,61,.2); white-space: nowrap; }
     .fbtn:hover:not(:disabled) { background: #14213d; color: #fff; }
     .fbtn:disabled { cursor: default; opacity: .55; }
+    .fbtn.go { background: #15803d; border-color: #15803d; color: #fff; }
+    .fbtn.go:hover { background: #166534; border-color: #166534; color: #fff; }
     .ftag { position: static; padding: 4px 9px; border-radius: 7px; background: #14213d; color: #fff; font: 600 12px/1.35 system-ui, sans-serif;
       white-space: nowrap; box-shadow: 0 4px 12px rgba(20,33,61,.3); }
     .ftag b { color: #86efac; font-weight: 800; }
@@ -261,6 +263,8 @@
       if (last && last.status === 'needs_user') {
         parts.push(`<p class="warn">I stopped on ${flightName(last.flightId)} in the tab I opened and left it for you: ${esc(last.reason || 'the site asked for a check or sign-in.')}</p>
           ${noProfile ? `<p>Save your details once and I'll fill the passenger form next time.</p><div class="fixrow">${profileBtn}</div>` : ''}`);
+      } else if (last && last.status === 'closed') {
+        parts.push(`<p class="warn">The payment page I kept for ${flightName(last.flightId)} was closed. Tap <b>Real price?</b> on it to check it again.</p>`);
       } else if (last && last.status === 'failed') {
         parts.push(`<p class="warn">I couldn't reach the payment page for ${flightName(last.flightId)}${last.reason ? ': ' + esc(last.reason) : '.'}</p>`);
       }
@@ -285,6 +289,12 @@
           ${!hidden ? '<p>No hidden fees: every fee was already shown on this page.</p>' : ''}`);
       }
 
+      const held = checked && !DPB.state.readOnly ? fc.cards.filter((c) => c.held) : [];
+      if (held.length) {
+        const picked = held.some((c) => c.picked && c.picked.length);
+        parts.push(`<p>Tap <b>Continue</b> next to ${held.length === 1 ? 'its' : 'a'} real price to go straight to the payment page I reached, with your details already filled in.${
+          picked ? ' That page still has the extras the site pre-selected, so remove them there before you pay.' : ''}</p>`);
+      }
       if (active && la.status === 'ready') {
         parts.push(checked
           ? '<p>Tap <b>Real price?</b> on another flight to check it too.</p>'
@@ -424,7 +434,7 @@
       const key = keyOf(item);
       let spot = forecastTags.find((t) => t.key === key);
       if (!spot) {
-        spot = { key, wrap: document.createElement('div'), btn: null, tag: null };
+        spot = { key, wrap: document.createElement('div'), btn: null, tag: null, go: null };
         spot.wrap.className = 'fwrap';
         layer.append(spot.wrap);
         forecastTags.push(spot);
@@ -469,6 +479,29 @@
         const html = `Real price <b>${money(card.honest)}</b>${fee > 0 ? ` <small>incl. ${money(fee)} fee</small>` : ''}`;
         if (spot.tag.innerHTML !== html) spot.tag.innerHTML = html;
         spot.tag.title = card.checkout > card.honest ? `${money(card.checkout)} if you click straight through without removing pre-selected extras` : '';
+      }
+
+      // "Continue": switch to the payment page the look-ahead reached for this flight, details filled in.
+      const canContinue = !!(item.card && item.card.held && item.card.flightId && !DPB.state.readOnly);
+      if (canContinue && !spot.go) {
+        spot.go = document.createElement('button');
+        spot.go.className = 'fbtn go';
+        spot.go.textContent = 'Continue ›';
+        spot.go.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (spot.item.card) DPB.lookahead.continue(spot.item.card.flightId);
+        });
+        spot.wrap.append(spot.go);
+      } else if (!canContinue && spot.go) {
+        spot.go.remove();
+        spot.go = null;
+      }
+      if (spot.go) {
+        const card = item.card;
+        const picked = (card.picked || []).map((l) => `${l.label} ${money(l.amount)}`).join(', ');
+        spot.go.title = `Go to the payment page I reached for this flight, with your details filled in. It shows ${money(card.checkout)}` +
+          (picked ? `, including ${picked} that the site pre-selected. Remove those there before you pay.` : '.');
       }
     }
     positionForecastTags();

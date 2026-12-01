@@ -61,7 +61,7 @@ This is the prototype running on FlyCheapo's payment page, before and after one 
 - **Price Ledger:** tracks every rupee added between checkout steps, so late fees and sneaked extras can't hide.
 - **One-tap "Fix it":** unticks add-ons, picks the free seat and declines extras, only after you tap.
 - **Honest Price card:** advertised vs about-to-pay vs fixed price, checked against the site's own total.
-- **Real price before you pick:** every result gets a **Real price?** button. Tap it on the flight you want and the agent walks only that flight through checkout in a background tab, stopping at the payment page to read the site's own total. It never fills payment fields or presses Pay, and hands the tab to you on a CAPTCHA, OTP or login wall. Once a site's hidden fees and pre-selected extras are known, every result shows its price at checkout and its honest price.
+- **Real price before you pick:** every result gets a **Real price?** button. Tap it on the flight you want and the agent walks only that flight through checkout in a background tab, stopping at the payment page to read the site's own total. It never fills payment fields or presses Pay, and hands the tab to you on a CAPTCHA, OTP or login wall. Tap **Continue** next to the real price to jump straight to that payment page with your details already filled in; the panel there flags the extras the site pre-selected so you can remove them before you pay. Once a site's hidden fees and pre-selected extras are known, every result shows its price at checkout and its honest price.
 - **Traveller Profile:** save passenger details once (up to four travellers, in English or Hindi) from the extension's popup. They stay in your browser and are filled into the airline's passenger form only during a real-price check you started.
 - **Voice alerts (ElevenLabs):** spoken warnings in English and Hindi for elderly and low-vision users.
 - **Complaint draft:** prepares a complaint for the National Consumer Helpline (1915), with the evidence attached.
@@ -119,7 +119,7 @@ python3 -m http.server 8080
 
 **3. Book a flight:** open <http://localhost:8080/demo-site/> and go through search → seat → add-ons → passenger details → payment. The agent's panel appears on the right. Reload the search page once to catch the fake timer. On the payment page, leave FlyBank unchecked and tap **Fix it**: ₹5,846 drops to ₹5,198. Use **Demo controls** (bottom left) to switch to honest mode or turn single traps on and off.
 
-To see a flight's real price before you pick it, tap **Real price?** under that flight's price on the search page. On FlyCheapo the look-ahead fills fictional passenger details. On Yatra it uses your **Traveller Profile** (open it from the extension's popup), and without one it stops at the passenger form and asks you.
+To see a flight's real price before you pick it, tap **Real price?** under that flight's price on the search page. When it's done, tap **Continue** next to the real price to go to that payment page. On FlyCheapo the look-ahead fills fictional passenger details. On Yatra it uses your **Traveller Profile** (open it from the extension's popup), and without one it stops at the passenger form and asks you.
 
 **4. Optional: the AI backend.** Rules alone catch 6 of the original 8 traps. For the other two (guilt-trip wording and the double-negative checkbox), run the backend:
 
@@ -152,7 +152,7 @@ Both replay a local copy of Yatra's checkout and never contact Yatra. Set `CHROM
 | Honest mode | Should show zero findings on all five steps |
 | Price Ledger + Honest Price card | ✅ Tracks every price line across steps; ₹5,846 → ₹5,198 |
 | Real price on the flight list | ✅ After one checkout, each flight shows "At checkout ₹5,846 · Honest ₹5,198" before you pick ([screenshot](docs/images/search-forecast.jpg)) |
-| Look-ahead ("Real price?") | ✅ FlyCheapo and Yatra: walks the flight you tap to the payment page in a background tab and reads the site's own total |
+| Look-ahead ("Real price?") | ✅ FlyCheapo and Yatra: walks the flight you tap to the payment page in a background tab and reads the site's own total. **Continue** opens that payment page, with pre-selected extras flagged |
 | Traveller Profile | ✅ Up to four travellers, English and Hindi, saved only in the browser after consent |
 | Shared price stats | ✅ `POST /lookahead-result` stores anonymised price lines (no passenger details) and builds each site's fee and discount profile in SQLite |
 | Fix it + verify + undo | ✅ Uses the page's own controls, then checks the site's own total |

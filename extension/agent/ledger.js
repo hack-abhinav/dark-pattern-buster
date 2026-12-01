@@ -53,6 +53,23 @@
     return session;
   };
 
+  // The user continued from a look-ahead tab: this panel didn't see the earlier steps, but the look-ahead
+  // did. Start from the flight's advertised fare, and mark the lines the site pre-selected as the site's
+  // choice, so they're flagged as basket sneaking with a fix.
+  L.seedFromLookahead = function (h) {
+    const f = h && h.flight;
+    if (f && f.advertised > 0 && (!session.advertised || session.advertised.guessed)) {
+      session.advertised = { amount: f.advertised, text: U.short(f.label || 'Advertised fare', 60), at: Date.now() };
+    }
+    for (const l of (h && h.preselected) || []) {
+      const key = U.key(l.label);
+      if (!key) continue;
+      const item = session.items[key] || (session.items[key] = { key, firstStep: 0, origin: 'site', label: l.label, amount: l.amount });
+      if (item.origin !== 'user') item.origin = 'site';
+    }
+    L.save();
+  };
+
   L.enterStep = function (name) {
     const last = session.steps[session.steps.length - 1];
     if (!last || last.name !== name) session.steps.push({ name, at: Date.now() });
