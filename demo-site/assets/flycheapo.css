@@ -121,9 +121,11 @@ main.wrap { padding-top: 28px; padding-bottom: 48px; }
 /* Review */
 .offers { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--muted); }
 .offers input { margin-top: 3px; }
-.pay { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; display: grid; gap: 12px; }
-.pay label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
-.pay input { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.passenger, .pay { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; display: grid; gap: 12px; }
+.passenger label, .pay label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+.passenger input, .passenger select, .pay input { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.passenger label { margin-bottom: -8px; }
+.pay .bank-offer { display: flex; align-items: center; gap: 8px; }
 .pay .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .warn { font-size: 13px; color: var(--hot); margin: 0; }
 

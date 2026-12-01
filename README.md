@@ -3,7 +3,7 @@
 **An AI browser agent that catches checkout tricks, undoes them with your OK, and shows the honest price before you pay.**
 
 > [!IMPORTANT]
-> **Working MVP prototype.** The organisers withdrew the ideathon's No-Code Rule, so this repo now holds a basic working prototype alongside the plans: the Chrome extension agent, FlyCheapo (the fictional demo airline with 8 traps), and the FastAPI backend. It runs the full demo end to end on a laptop. We keep improving it until Ideation Day, and build the full product at the 24-hour offline hackathon on 1–2 December 2026. [Run it in 2 minutes ↓](#run-the-prototype)
+> **Working MVP prototype.** The organisers withdrew the ideathon's No-Code Rule, so this repo now holds a basic working prototype alongside the plans: the Chrome extension agent, FlyCheapo (the fictional demo airline with 9 traps), and the FastAPI backend. It runs the full demo end to end on a laptop. We keep improving it until Ideation Day, and build the full product at the 24-hour offline hackathon on 1–2 December 2026. [Run it in 2 minutes ↓](#run-the-prototype)
 
 | | |
 |---|---|
@@ -116,9 +116,9 @@ python3 -m http.server 8080
 
 **2. Load the extension:** open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder.
 
-**3. Book a flight:** open <http://localhost:8080/demo-site/> and go through search → seat → add-ons → payment. The agent's panel appears on the right. Reload the search page once to catch the fake timer. On the payment page, tap **Fix it**: ₹5,846 drops to ₹5,198. Use **Demo controls** (bottom left) to switch to honest mode or turn single traps on and off.
+**3. Book a flight:** open <http://localhost:8080/demo-site/> and go through search → seat → add-ons → passenger details → payment. The agent's panel appears on the right. Reload the search page once to catch the fake timer. On the payment page, leave FlyBank unchecked and tap **Fix it**: ₹5,846 drops to ₹5,198. Use **Demo controls** (bottom left) to switch to honest mode or turn single traps on and off.
 
-**4. Optional: the AI backend.** Rules alone catch 6 of the 8 traps. For the other two (guilt-trip wording and the double-negative checkbox), run the backend:
+**4. Optional: the AI backend.** Rules alone catch 6 of the original 8 traps. For the other two (guilt-trip wording and the double-negative checkbox), run the backend:
 
 ```bash
 cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
@@ -138,8 +138,8 @@ With `ANTHROPIC_API_KEY` set it asks Claude through the Claude API (each check i
 
 | Part | Status |
 |---|---|
-| Detection on FlyCheapo | ✅ All 8 traps flagged with their CCPA names (6 by rules, 2 by the AI check) |
-| Honest mode | ✅ Zero findings on all four pages |
+| Detection on FlyCheapo | The original 8 traps have detection support (6 by rules, 2 by AI). Check the FlyBank fee change manually. |
+| Honest mode | The expected finding count is zero. |
 | Price Ledger + Honest Price card | ✅ Tracks every price line across steps; ₹5,846 → ₹5,198 |
 | Real price on the flight list | ✅ After one checkout, each flight shows "At checkout ₹5,846 · Honest ₹5,198" before you pick ([screenshot](docs/images/search-forecast.jpg)) |
 | Fix it + verify + undo | ✅ Uses the page's own controls, then checks the site's own total |
@@ -169,7 +169,7 @@ India has already put real effort into spotting dark patterns. The Department of
 The prototype in this repo already covers the core of this list. On 1–2 December we harden and extend it:
 
 - A Chrome extension with an overlay panel
-- **FlyCheapo**, a clearly fictional airline site with 8 built-in traps, plus an "honest mode" with none to test for false alarms
+- **FlyCheapo**, a clearly fictional airline site with 9 built-in traps, plus an "honest mode" with none to test for false alarms
 - Rule + AI detection for 6–8 dark patterns
 - The Price Ledger, fix actions and the Honest Price card
 - A voice alert and a complaint draft
@@ -193,15 +193,16 @@ Details: [docs/07-business-and-impact.md](docs/07-business-and-impact.md)
 | Path | What's inside |
 |---|---|
 | [extension/](extension/) | The Chrome extension. `agent/` holds the agent: page snapshot, rule engine, Price Ledger, AI checks, Fix it, overlay |
-| [demo-site/](demo-site/) | FlyCheapo, the fictional airline with 8 switchable traps and an honest mode |
+| [demo-site/](demo-site/) | FlyCheapo, the fictional airline with 9 switchable traps and an honest mode |
 | [backend/](backend/) | FastAPI: Claude checks, ElevenLabs voice, SQLite storage, local evidence, optional AWS template, tests |
 | [docs/01-problem.md](docs/01-problem.md) | The problem, survey numbers, Indian rules and gaps in today's options |
 | [docs/02-solution.md](docs/02-solution.md) | Features, user flow, overlay design and design principles |
 | [docs/03-architecture.md](docs/03-architecture.md) | Components, data flow, data we store, privacy and sponsor tech |
 | [docs/04-dark-pattern-rules.md](docs/04-dark-pattern-rules.md) | All 13 CCPA dark patterns: what we look for and what "Fix it" does |
-| [docs/05-flycheapo-demo.md](docs/05-flycheapo-demo.md) | The fictional demo airline: pages, 8 traps and expected totals |
+| [docs/05-flycheapo-demo.md](docs/05-flycheapo-demo.md) | The fictional demo airline: pages, 9 traps and expected totals |
 | [docs/06-hack-day-plan.md](docs/06-hack-day-plan.md) | 24-hour timeline, workstreams, checkpoints, demo script, risks and fallbacks |
 | [docs/07-business-and-impact.md](docs/07-business-and-impact.md) | Impact, feasibility, revenue, go-to-market and roadmap |
+| [docs/08-real-site-recon.md](docs/08-real-site-recon.md) | Yatra and SpiceJet booking walkthrough observations |
 
 ## Team Dangling Pointers
 

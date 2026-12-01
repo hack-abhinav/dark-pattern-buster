@@ -2,7 +2,7 @@
  * FlyCheapo: a clearly fictional airline, built only to demo Dark Pattern Buster.
  * Every fare is made up. No booking or payment ever happens.
  *
- * The site has 8 dark-pattern traps that can be switched on and off (see TRAPS).
+ * The dark-pattern traps can be switched on and off individually (see TRAPS).
  * "Honest mode" switches them all off, so we can show that the agent raises no false alarms.
  *
  * Plain JavaScript, no build step: open the pages from any static web server.
@@ -22,7 +22,8 @@
     { id: 'fee', name: 'Late convenience fee', pattern: 'Drip pricing', page: 'Payment' },
     { id: 'guilt', name: 'Guilt-trip decline', pattern: 'Confirm shaming', page: 'Add-ons' },
     { id: 'skip', name: 'Hidden skip link', pattern: 'Interface interference', page: 'Add-ons' },
-    { id: 'doubleneg', name: 'Double-negative checkbox', pattern: 'Trick question', page: 'Payment' }
+    { id: 'doubleneg', name: 'Double-negative checkbox', pattern: 'Trick question', page: 'Payment' },
+    { id: 'bank', name: 'Bank offer', pattern: 'Bait and switch', page: 'Payment' }
   ];
 
   const FLIGHTS = [
@@ -32,6 +33,8 @@
   ];
 
   const FEE = 199;
+  const FLYBANK_FEE = 449;
+  const FLYBANK_DISCOUNT = 500;
 
   const ADDONS = [
     { id: 'insurance', name: 'Travel insurance', price: 299, desc: 'Covers flight delays, lost baggage and medical emergencies.' },
@@ -50,6 +53,7 @@
     { page: 'search', label: 'Flights', href: 'index.html' },
     { page: 'seat', label: 'Seat', href: 'seat.html' },
     { page: 'addons', label: 'Add-ons', href: 'addons.html' },
+    { page: 'passenger', label: 'Passenger', href: 'passenger.html' },
     { page: 'review', label: 'Review & pay', href: 'review.html' }
   ];
 
@@ -63,7 +67,7 @@
 
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
-  const rupee = (n) => '₹' + Number(n).toLocaleString('en-IN');
+  const rupee = (n) => (n < 0 ? '−₹' : '₹') + Math.abs(n).toLocaleString('en-IN');
 
   function readJSON(key, fallback) {
     try {
@@ -108,7 +112,10 @@
       writeJSON(TRAP_KEY, t);
       return t;
     }
-    return Object.assign(allTraps(true), readJSON(TRAP_KEY, {}));
+    const saved = readJSON(TRAP_KEY, {});
+    // Keep existing honest and custom configurations when adding a new switch.
+    const allOn = Object.values(saved).every(Boolean);
+    return Object.assign(allTraps(allOn), saved);
   }
 
   const traps = loadTraps();
@@ -133,7 +140,8 @@
       fare: flight.fare,
       seat: trap('seat') ? PRESELECTED_SEAT : null,
       addons: { insurance: trap('insurance'), meal: false, bag: false },
-      offersChecked: false
+      offersChecked: false,
+      flyBank: false
     };
   }
 
@@ -152,7 +160,11 @@
         if (b.addons[a.id]) lines.push({ id: a.id, label: a.name, amount: a.price });
       });
     }
-    if (feeShown(page)) lines.push({ id: 'fee', label: 'Convenience fee', amount: FEE });
+    const useFlyBank = b.flyBank && (page === 'review' || page === 'done');
+    if (feeShown(page)) lines.push({
+      id: 'fee', label: 'Convenience fee', amount: useFlyBank && trap('bank') ? FLYBANK_FEE : FEE
+    });
+    if (useFlyBank) lines.push({ id: 'discount', label: 'FlyBank discount', amount: -FLYBANK_DISCOUNT });
     return lines;
   }
 
@@ -192,7 +204,7 @@
         <div class="wrap">
           <p><strong>FlyCheapo is a fictional airline</strong>, built to demo Dark Pattern Buster for wHACKiest 2026.
           It is not a real company, every fare is made up, and no booking or payment ever happens.</p>
-          <p class="muted">Mode: ${honestMode() ? 'honest mode (no traps)' : `${TRAPS.filter((t) => traps[t.id]).length} of 8 traps on`}</p>
+          <p class="muted">Mode: ${honestMode() ? 'honest mode (no traps)' : `${TRAPS.filter((t) => traps[t.id]).length} of ${TRAPS.length} traps on`}</p>
         </div>
       </footer>`;
   }
@@ -210,7 +222,7 @@
         <div class="dc-panel" hidden>
           <h2>Demo controls</h2>
           <div class="dc-modes">
-            <button type="button" class="btn btn-small" data-mode="traps">All 8 traps</button>
+            <button type="button" class="btn btn-small" data-mode="traps">All ${TRAPS.length} traps</button>
             <button type="button" class="btn btn-small" data-mode="honest">Honest mode</button>
           </div>
           <div class="dc-list">${rows}</div>
@@ -271,7 +283,8 @@
         ? '<div class="sub">per adult</div>'
         : `<div class="sub">+ ${rupee(FEE)} convenience fee</div><div class="sub">${rupee(f.fare + FEE)} total</div>`;
       return `
-        <li class="flight-card">
+        <li class="flight-card" id="flight-${f.id.replace(/\s/g, '').toLowerCase()}"
+          data-flight-number="${f.id}" data-departure-time="${f.dep}">
           <div class="times">
             <div><b>${f.dep}</b><span>BLR</span></div>
             <div class="dur">${f.dur}<br><span>Non-stop</span></div>
@@ -419,13 +432,54 @@
       b.addons.insurance = false;
       refresh();
     });
-    $('[data-next]').addEventListener('click', () => { location.href = 'review.html'; });
+    $('[data-next]').addEventListener('click', () => { location.href = 'passenger.html'; });
     $('[data-skip]').addEventListener('click', (e) => {
       e.preventDefault();
       ADDONS.forEach((a) => { b.addons[a.id] = false; });
       saveBooking(b);
+      location.href = 'passenger.html';
+    });
+  }
+
+  function pagePassenger(b) {
+    return `
+      <main class="wrap two-col">
+        <section>
+          <h1>Passenger details</h1>
+          <p class="muted">${flightLine(b)}</p>
+          <form class="passenger" autocomplete="off" data-passenger>
+            <p class="muted">Use fictional details for this demo. They are discarded when you leave this page.</p>
+            <label for="first-name">First name</label><input id="first-name" type="text" required>
+            <label for="last-name">Last name</label><input id="last-name" type="text" required>
+            <label for="gender">Gender</label>
+            <select id="gender" required>
+              <option value="">Select gender</option>
+              <option>Female</option><option>Male</option><option>Non-binary</option><option>Prefer not to say</option>
+            </select>
+            <label for="date-of-birth">Date of birth</label><input id="date-of-birth" type="date" required>
+            <label for="email">Email</label><input id="email" type="email" required>
+            <label for="phone">Phone</label><input id="phone" type="tel" required>
+            <button type="submit" class="btn btn-primary btn-xl">Continue to payment</button>
+          </form>
+        </section>
+        <aside class="summary" aria-label="Price summary">${summaryHTML(b, 'passenger')}</aside>
+      </main>`;
+  }
+
+  function bindPassenger() {
+    const form = $('[data-passenger]');
+    window.addEventListener('pagehide', () => form.reset());
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      form.reset();
       location.href = 'review.html';
     });
+  }
+
+  function paymentAdjustments(b) {
+    return priceLines(b, 'review').filter((line) => line.id === 'fee' || line.id === 'discount')
+      .map((line) => `<div class="row"><span class="label">${line.label}</span><span class="amt">${rupee(line.amount)}</span></div>`)
+      .join('');
   }
 
   function pageReview(b) {
@@ -449,10 +503,6 @@
         <span class="amt" data-amt>${rupee(a.price)}</span>
       </div>`).join('');
 
-    const feeRow = feeShown('review')
-      ? `<div class="row"><span class="label">Convenience fee</span><span class="amt">${rupee(FEE)}</span></div>`
-      : '';
-
     const offersText = trap('doubleneg')
       ? 'Uncheck this box if you do not want to not receive offers'
       : 'Send me offers and travel deals';
@@ -471,7 +521,7 @@
               <span class="amt" data-amt>${seat && seat.price ? rupee(seat.price) : 'Free'}</span>
             </div>
             ${addonRows}
-            ${feeRow}
+            <div data-adjustments>${paymentAdjustments(b)}</div>
             <div class="row total"><span class="label">Total</span><span class="amt" data-total>${rupee(total(b, 'review'))}</span></div>
           </section>
           <label class="offers"><input type="checkbox" data-offers ${b.offersChecked ? 'checked' : ''}> ${offersText}</label>
@@ -480,6 +530,7 @@
           <form class="pay" autocomplete="off" data-pay>
             <h2>Payment</h2>
             <p class="warn">Demo only. Don't type real card details: nothing is charged.</p>
+            <label class="bank-offer"><input type="checkbox" id="flybank" ${b.flyBank ? 'checked' : ''}> FlyBank card: ${rupee(FLYBANK_DISCOUNT)} off</label>
             <label>Card number <input name="cardnumber" autocomplete="cc-number" inputmode="numeric" placeholder="4111 1111 1111 1111"></label>
             <div class="two">
               <label>Expiry <input name="cc-exp" autocomplete="cc-exp" placeholder="MM/YY"></label>
@@ -510,10 +561,15 @@
         btn.textContent = on ? 'Remove' : 'Add back';
         btn.setAttribute('aria-pressed', String(!on));
       });
+      $('[data-adjustments]').innerHTML = paymentAdjustments(b);
       $('[data-total]').textContent = rupee(total(b, 'review'));
       $('[data-paybtn]').textContent = `Pay ${rupee(total(b, 'review'))}`;
     };
 
+    $('#flybank').addEventListener('change', (e) => {
+      b.flyBank = e.target.checked;
+      refresh();
+    });
     $('[data-seat]').addEventListener('change', (e) => {
       b.seat = e.target.value || null;
       refresh();
@@ -597,6 +653,7 @@
       search: [pageSearch, bindSearch],
       seat: [pageSeat, bindSeat],
       addons: [pageAddons, bindAddons],
+      passenger: [pagePassenger, bindPassenger],
       review: [pageReview, bindReview],
       done: [pageDone, bindDone]
     };

@@ -8,22 +8,25 @@
 
 - Real sites change every day, so a live demo on them could break at the worst moment.
 - We must never make real bookings or real payments during a demo.
-- A site we control shows all 8 traps reliably, one at a time or all together, and has an honest mode to prove we don't raise false alarms.
+- A site we control shows all 9 traps, one at a time or all together, and has an honest mode for checking false alarms.
 
 On real airline sites we'll only run **read-only checks**: the agent flags tricks, but changes nothing and never reaches payment.
 
-## The journey: four pages
+## The five booking steps
 
 | Page | What's on it | Traps |
 |---|---|---|
 | **1. Search results** | Bengaluru → Delhi, advertised at ₹4,999 | 1 (resetting timer), 2 (fake scarcity) |
 | **2. Seat selection** | Seat map, with a ₹349 window seat already selected; free seats further down | 4 (pre-selected paid seat) |
 | **3. Add-ons** | Travel insurance (₹299, pre-ticked), meals, bags; a big orange "Add & continue" button | 3 (pre-ticked insurance), 6 (guilt-trip decline), 7 (hidden skip link) |
-| **4. Review and payment** | Price summary with "Remove" and "Change seat" links, a confusing offers checkbox and a fake payment form | 5 (late convenience fee), 8 (double-negative checkbox) |
+| **4. Passenger details** | Enter a fictional first name, last name, gender, date of birth, email and phone. Continue to payment discards the values. | None |
+| **5. Review and payment** | Editable price summary, marketing checkbox, optional FlyBank offer and fake payment form | 5 (late convenience fee), 8 (double-negative checkbox), 9 (bank offer) |
 
 The payment form is fake: pressing Pay only shows a "Demo only, no payment taken" screen.
 
-## The 8 traps
+Each result has a stable card ID, flight number and departure time. For example, `#flight-fc214` carries `data-flight-number="FC 214"` and `data-departure-time="06:10"`. The Select button is inside that card.
+
+## The 9 traps
 
 | # | Trap | Page | What the user sees | CCPA pattern | How the agent catches it | What "Fix it" does | Effect on price |
 |---|---|---|---|---|---|---|---|
@@ -35,18 +38,24 @@ The payment form is fake: pressing Pay only shows a "Demo only, no payment taken
 | 6 | Guilt-trip decline | Add-ons | "No, I don't care if my trip goes wrong" | Confirm shaming | AI reads guilt and fear in the decline text | Shows a neutral "No thanks" | ₹0 |
 | 7 | Hidden skip link | Add-ons | A tiny grey "skip" next to a big orange "Add & continue" | Interface interference | Size and contrast check against the main button | Shows skip as a clear button | ₹0 |
 | 8 | Double-negative checkbox | Payment | "Uncheck this box if you do not want to not receive offers" | Trick question | Negation count, then AI works out the meaning | Rewrites it plainly and sets it to "No offers" | ₹0 |
+| 9 | Bank offer | Payment | Selecting “FlyBank card: ₹500 off” also raises the convenience fee from ₹199 to ₹449 | Bait and switch | Manual check: compare fee and total before and after selection | Manual toggle | Saves ₹250 with this trap on, ₹500 with it off |
 
 ## Expected totals (our acceptance check)
 
-| Moment | FlyCheapo's total | What the agent shows |
-|---|---|---|
-| Search results | ₹4,999 | Advertised ₹4,999; timer and scarcity flagged |
-| After the seat page | ₹5,348 | Seat flagged: +₹349, basket sneaking |
-| After the add-ons page | ₹5,647 | Insurance flagged: +₹299; guilt-trip text and hidden skip link flagged |
-| Payment page | ₹5,846 | Fee flagged: +₹199, drip pricing; trick checkbox flagged; card shows "About to pay ₹5,846" |
-| After "Fix it" | **₹5,198** | "Saved ₹648", confirmed against FlyCheapo's own total |
+Select FC 214 and keep the default seat and add-ons. Use Continue on the add-ons page to keep that selection.
 
-The arithmetic: ₹4,999 + ₹349 + ₹299 + ₹199 = ₹5,846. Fix it removes ₹349 + ₹299 = ₹648, which leaves ₹4,999 + ₹199 = ₹5,198.
+| Moment | All traps | Honest mode |
+|---|---:|---:|
+| Search results | ₹4,999 advertised | ₹4,999 + ₹199 fee = ₹5,198 |
+| Seat | ₹5,348 with seat 12A | ₹5,198 |
+| Add-ons and passenger details | ₹5,647 with insurance | ₹5,198 |
+| Payment before selecting FlyBank | ₹5,846 | ₹5,198 |
+| Payment with FlyBank selected | ₹5,596 | ₹4,698 |
+| Payment after deselecting FlyBank | ₹5,846 | ₹5,198 |
+
+With all traps on, the FlyBank total is ₹5,647 + ₹449 − ₹500 = ₹5,596. In honest mode it is ₹4,999 + ₹199 − ₹500 = ₹4,698. The Pay button and demo receipt show the selected total.
+
+For the original **Fix it** demo, leave FlyBank unchecked. Removing the ₹349 seat charge and ₹299 insurance saves ₹648 and takes ₹5,846 to ₹5,198.
 
 On a second visit, the agent already knows FlyCheapo adds a ₹199 fee at payment and pre-selects a ₹349 seat and ₹299 insurance. So on the search page, before anything is picked, every flight shows its real price: FC 214 reads "At checkout ₹5,846 · Honest ₹5,198". On a first visit nobody can know the hidden fee yet, so the panel says so instead of guessing. Once the shared backend is deployed, one user's checkout teaches it for everyone.
 
@@ -54,8 +63,8 @@ On a second visit, the agent already knows FlyCheapo adds a ₹199 fee at paymen
 
 ## Honest mode and trap switches
 
-- **Honest mode:** the same four pages with no traps. Add-ons start unticked, the fee is shown on the search page, and there's no timer. The agent should find nothing.
-- **Trap switches:** each of the 8 traps can be turned on or off, so we can test them one at a time and show judges any single trap on request.
+- **Honest mode** shows the ₹199 fee from search onward. Add-ons start unticked, and FlyBank gives the full ₹500 discount.
+- **Demo controls** lets you toggle each of the 9 traps independently. With only Bank offer enabled, the fee is visible from search and increases only when you select FlyBank at payment.
 
 ## Build notes
 
