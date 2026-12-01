@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "incognito": "spanning",
   "name": "Dark Pattern Buster",
   "version": "0.1.0",
   "description": "Catches checkout dark patterns, undoes them with your OK, and shows the honest price before you pay.",

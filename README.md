@@ -123,6 +123,10 @@ python3 -m http.server 8080
 
 To see a flight's real price before you pick it, tap **Real price?** under that flight's price on the search page. When it's done, tap **Continue** next to the real price to go to that payment page. On FlyCheapo the look-ahead fills fictional passenger details. On Yatra it uses your **Traveller Profile** (open it from the extension's popup), and without one it stops at the passenger form and asks you.
 
+**Compare group and solo fares on Yatra:** In Chrome on your Mac, open the extension's **Details** under `chrome://extensions`, enable **Allow in Incognito**, and close any Incognito windows. Open **Traveller Profile** and save the two to four adults travelling together. On Yatra's flight results, click **Compare group price** on their flight, select their profiles, and approve the comparison. This feature runs entirely in Chrome.
+
+The extension reads Yatra's final **You Pay** once for everyone together, then once per traveller in fresh Incognito sessions. If Yatra needs you to adjust the search or complete verification, follow the instructions in the quote tab and click **Resume quote** in the comparison. The result shows the together price, the sum of the solo quotes as the **Split estimate**, and the difference. The quotes share the same seat inventory and can change when you book. The extension stops at the payment screen.
+
 **4. Optional: the AI backend.** Rules alone catch 6 of the original 8 traps. For the other two (guilt-trip wording and the double-negative checkbox), run the backend:
 
 ```bash
@@ -143,10 +147,11 @@ With `ANTHROPIC_API_KEY` set it asks Claude through the Claude API (each check i
 
 **Yatra browser tests**, run from the repo root with Node.js 18+ and Chrome or Chromium 137+:
 
-- `node tests/lookahead/yatra.mjs` checks the look-ahead's Yatra adapter, the one the extension uses.
+- `node tests/lookahead/yatra.mjs` checks single and group quotes through the Yatra checkout fixture.
+- `node --test tests/lookahead/group-quotes.test.mjs` checks the group queue, quote matching, and Incognito isolation rules.
 - `node tests/yatra/lookahead.mjs` checks the single-fare flow in `extension/yatra/`, kept as the reference for that adapter. See [the Yatra walkthrough and browser test](docs/08-real-site-recon.md#browser-test).
 
-Both replay a local copy of Yatra's checkout and never contact Yatra. Set `CHROME_BIN` if Chrome isn't in its usual place, and `HEADED=1` if headless Chrome quits mid-run.
+The browser tests replay local checkout fixtures and never contact Yatra. Set `CHROME_BIN` if Chrome isn't in its usual place, and `HEADED=1` if headless Chrome quits mid-run.
 
 ### What the prototype does today
 

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare group price · Dark Pattern Buster</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; color: #14213d; background: #f3f5f9; }
+    main { max-width: 600px; margin: 48px auto; padding: 24px; background: white; border-radius: 16px; }
+    h1 { margin: 0; line-height: 1.2; }
+    p { margin: 8px 0 14px; }
+    fieldset { margin: 18px 0; border: 1px solid #dce1ea; border-radius: 8px; }
+    label { display: block; margin: 8px 0; }
+    input { font: inherit; }
+    button { margin: 6px 8px 6px 0; padding: 9px 14px; font: inherit; font-weight: 600; border: 0; border-radius: 8px; color: #fff; background: #285baa; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    button.secondary { background: #eef0f5; color: #14213d; }
+    li { margin: 4px 0; }
+    #estimate { font-weight: 700; }
+    #status { color: #4e4135; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Compare group price</h1>
+    <p id="flight"></p>
+    <form id="setup" hidden>
+      <label>Departure date <input type="date" id="date" required></label>
+      <fieldset>
+        <legend>Select two to four adult travellers</legend>
+        <div id="travellers"></div>
+        <a href="profile.html" target="_blank" rel="noopener">Manage Traveller Profiles</a>
+      </fieldset>
+      <label><input type="checkbox" id="consent" required> I have permission to use the selected travellers’ details in Yatra for these quotes.</label>
+      <p>Enable <b>Allow in Incognito</b> for Dark Pattern Buster in Chrome’s extension settings. Close other Incognito windows before starting.</p>
+      <button id="start">Check prices</button>
+    </form>
+    <p id="status" role="status" aria-live="polite">Loading comparison…</p>
+    <ol id="quotes"></ol>
+    <p id="estimate" hidden></p>
+    <p id="inventory" hidden>Separate quotes draw from the same seat inventory. Prices and availability may change when you book.</p>
+    <button id="resume" hidden>Resume quote</button>
+    <button id="focus" class="secondary" hidden>Open Yatra quote tab</button>
+    <button id="cancel" class="secondary" hidden>Cancel comparison</button>
+  </main>
+  <script src="group-quote.js"></script>
+</body>
+</html>
