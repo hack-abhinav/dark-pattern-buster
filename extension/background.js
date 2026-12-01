@@ -112,16 +112,16 @@ async function handle(msg, sender) {
 }
 
 // ---------------------------------------------------------------------------
-// Look-ahead: walk up to 3 flights, one at a time, to the page before payment
+// Look-ahead: walk the flight the user tapped to the page before payment
 // ---------------------------------------------------------------------------
 //
-// Each flight gets its own inactive tab that loads the search, runs the site's adapter
-// (lookahead/core.js) and is closed again. Only one tab works at a time. If the site shows a CAPTCHA,
-// OTP, login wall or "unusual activity" page, that tab is brought to the front for the user and the
-// rest of the run stops. Results go back to the tab that asked; price lines (never passenger details)
-// go to the backend.
+// The flight gets its own inactive tab that loads the search, runs the site's adapter
+// (lookahead/core.js) and is closed again. Only one tab works at a time: a newer request cancels the one
+// in progress. If the site shows a CAPTCHA, OTP, login wall or "unusual activity" page, that tab is
+// brought to the front for the user. Results go back to the tab that asked; price lines (never
+// passenger details) go to the backend.
 
-const LOOKAHEAD_MAX = 3;
+const LOOKAHEAD_MAX = 1; // only the flight the user tapped
 const LOOKAHEAD_TIMEOUT = 90000;
 const LOOKAHEAD_GAP = 1500; // pause between flights, to go easy on the site
 const lookahead = { run: null, jobs: new Map() }; // jobs: look-ahead tabId → job

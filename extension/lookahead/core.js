@@ -1,8 +1,8 @@
 /*
  * Look-ahead: the real price of each result, before you pick.
  *
- * On a results page the agent asks the background worker to walk up to 3 flights, one at a time, to the
- * page just before payment. The background opens the search in a new inactive tab; in that tab this
+ * On a results page each flight gets a "Real price" button. When the user taps one, the agent asks the
+ * background worker to walk that flight, and only that flight, to the page just before payment. The background opens the search in a new inactive tab; in that tab this
  * file runs the matching site adapter instead of the normal agent. The adapter clicks through the
  * checkout the way a shopper who accepts every default would, fills the traveller form from the saved
  * profile, and stops on the payment page, where it reads the site's own price lines and total.
@@ -30,7 +30,7 @@
   const LA = (DPB.lookahead = DPB.lookahead || {});
 
   LA.adapters = LA.adapters || {};
-  LA.MAX_FLIGHTS = 3;
+  LA.MAX_CARDS = 40; // flights on one results page that get a "Real price" button
   const PROFILE_KEY = 'dpb:traveller';
   const CACHE_MINUTES = 10;
 
@@ -354,7 +354,9 @@
   // The results page: ask for a look-ahead and collect results
   // ---------------------------------------------------------------------------
 
-  LA.state = { status: 'idle', site: null, searchUrl: null, flights: [], results: {} };
+  // status: idle → checking → ready ⇄ running (one flight at a time), or failed if the background won't start.
+  // results: flightId → that flight's last result; current: the flight being checked now.
+  LA.state = { status: 'idle', site: null, searchUrl: null, flights: [], results: {}, current: null, last: null };
 
   function cacheKey(url) {
     return 'lookahead:' + U.hash(url);
@@ -364,17 +366,32 @@
     return { id: f.id, label: f.label, flightNo: f.flightNo, departTime: f.departTime, advertised: f.advertised };
   }
 
+  // Every flight on the page that a "Real price" button can go on (live elements included).
   function listFlights(adapter) {
     try {
-      return adapter.listFlights().filter((f) => f && f.id && f.advertised > 0).slice(0, LA.MAX_FLIGHTS);
+      return adapter.listFlights().filter((f) => f && f.id && f.advertised > 0).slice(0, LA.MAX_CARDS);
     } catch (e) {
       return [];
     }
   }
 
+  // The results page's flights as they are now, for the overlay's per-card buttons.
+  LA.liveCards = function () {
+    if (LA.state.status === 'idle' || location.href !== LA.state.searchUrl) return [];
+    const adapter = LA.adapterFor(location.href);
+    return adapter ? listFlights(adapter) : [];
+  };
+
+  function saveCache() {
+    const ok = {};
+    for (const [id, r] of Object.entries(LA.state.results)) if (r.status === 'ok') ok[id] = r;
+    return P.set('session', cacheKey(LA.state.searchUrl), { at: Date.now(), results: ok });
+  }
+
   // Called on every scan of a results page. Never opens a tab by itself: it gets the look-ahead "ready"
-  // (or shows cached results) and the overlay offers a "Find real price" button that calls LA.start.
-  // The profile page promises the user's details are filled in only after that tap.
+  // (with any prices checked in the last few minutes) and the overlay puts a "Real price" button on each
+  // flight. Only the flight the user taps is checked. The profile page promises the user's details are
+  // filled in only after that tap.
   let onUpdateFn = () => {};
   LA.maybeStart = async function (onUpdate) {
     if (LA.state.status !== 'idle' || !P || !P.isExtension) return;
@@ -385,18 +402,13 @@
 
     onUpdateFn = onUpdate;
     watchProfile();
+    listen();
     const searchUrl = location.href;
     Object.assign(LA.state, { status: 'checking', site: location.host, searchUrl, flights: flights.map(publicFlight), results: {},
-      needsProfile: !!adapter.usesProfile, usesProfile: false });
+      current: null, last: null, needsProfile: !!adapter.usesProfile, usesProfile: false });
 
     const cached = await P.get('session', cacheKey(searchUrl));
-    if (cached && Date.now() - cached.at < CACHE_MINUTES * 60000 &&
-      LA.state.flights.every((f) => cached.results[f.id] && cached.results[f.id].status === 'ok')) {
-      LA.state.results = cached.results;
-      LA.state.status = 'done';
-      onUpdate();
-      return;
-    }
+    if (cached && cached.results && Date.now() - cached.at < CACHE_MINUTES * 60000) LA.state.results = cached.results;
     LA.state.usesProfile = await LA.hasProfile();
     LA.state.status = 'ready';
     onUpdate();
@@ -414,43 +426,47 @@
     });
   }
 
-  // "Try again" after a look-ahead stopped (for example, to use a profile saved since).
+  let listening = false;
+  function listen() {
+    if (listening) return;
+    listening = true;
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (!msg || msg.type !== 'lookahead:result' || msg.searchUrl !== LA.state.searchUrl) return;
+      LA.state.results[msg.flightId] = msg;
+      LA.state.last = msg;
+      if (msg.flightId === LA.state.current) {
+        LA.state.current = null;
+        LA.state.status = 'ready';
+      }
+      saveCache();
+      onUpdateFn();
+    });
+  }
+
+  // "Try again" after the background refused to start.
   LA.retry = function () {
-    if (LA.state.status !== 'done' && LA.state.status !== 'failed') return;
-    LA.state.results = {};
+    if (LA.state.status !== 'failed') return;
     LA.state.status = 'ready';
     onUpdateFn();
   };
 
-  // The user tapped "Find real price".
-  let listening = false;
-  LA.start = async function () {
-    if (LA.state.status !== 'ready') return;
-    const onUpdate = onUpdateFn;
+  // The user tapped "Real price" on one flight: take only that flight to the payment page.
+  LA.start = async function (flightId) {
+    if (LA.state.status !== 'ready' || !flightId) return;
     const adapter = LA.adapterFor(location.href);
-    // Results may have changed since the page settled (filters, sorting): take the current top ones.
+    // Read the card again: the list may have changed since the page settled (filters, sorting, scrolling).
     const fresh = adapter && location.href === LA.state.searchUrl ? listFlights(adapter) : [];
-    if (fresh.length) LA.state.flights = fresh.map(publicFlight);
-    const searchUrl = LA.state.searchUrl;
-    LA.state.status = 'running';
-    onUpdate();
+    const card = fresh.find((f) => f.id === flightId);
+    if (!card) return;
+    const flight = publicFlight(card);
+    LA.state.flights = LA.state.flights.filter((f) => f.id !== flightId).concat(flight);
+    delete LA.state.results[flightId];
+    Object.assign(LA.state, { status: 'running', current: flightId, last: null });
+    onUpdateFn();
 
-    if (!listening) {
-      listening = true;
-      chrome.runtime.onMessage.addListener((msg) => {
-        if (!msg || msg.type !== 'lookahead:result' || msg.searchUrl !== LA.state.searchUrl) return;
-        LA.state.results[msg.flightId] = msg;
-        if (LA.state.flights.every((f) => LA.state.results[f.id])) {
-          LA.state.status = 'done';
-          P.set('session', cacheKey(LA.state.searchUrl), { at: Date.now(), results: LA.state.results });
-        }
-        onUpdateFn();
-      });
-    }
-
-    const res = await P.send({ type: 'lookahead:start', site: LA.state.site, searchUrl, flights: LA.state.flights });
-    if (!res || res.error) LA.state.status = 'failed';
-    onUpdate();
+    const res = await P.send({ type: 'lookahead:start', site: LA.state.site, searchUrl: LA.state.searchUrl, flights: [flight] });
+    if (!res || res.error) Object.assign(LA.state, { status: 'failed', current: null });
+    onUpdateFn();
   };
 
   const FEE_RE = /\b(fee|fees|charge|charges|surcharge|tax|taxes|gst|levy)\b/i;

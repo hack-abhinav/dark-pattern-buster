@@ -29,7 +29,7 @@ For extension support, the tester identified passenger name, contact email and p
 
 ## Two Yatra look-aheads: what to keep
 
-The look-ahead that runs on Yatra is the background one: `extension/lookahead/core.js` with `extension/lookahead/adapters/yatra.js`. It starts on the results page, walks up to three flights in background tabs, stops on CAPTCHA, OTP or login, and reports each gateway total.
+The look-ahead that runs on Yatra is the background one: `extension/lookahead/core.js` with `extension/lookahead/adapters/yatra.js`. It starts from the results page when you tap **Real price?** on a flight, walks only that flight in a background tab, stops on CAPTCHA, OTP or login, and reports its gateway total.
 
 The single-fare flow in `extension/yatra/` (`session.js`, `page.js`, `flow.js`) followed one fare that the user selected to the gateway, in the same tab. Its popup form and trigger are removed, so nothing in the extension starts it, and only the background look-ahead drives a Yatra checkout. Passenger details come from the Traveller Profile page (`chrome.storage.local['dpb:traveller']`), not from a form in the popup. The flow and its browser test stay as a reference for the port below.
 

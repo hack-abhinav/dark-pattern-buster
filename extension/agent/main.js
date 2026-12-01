@@ -52,7 +52,7 @@
     const found = DPB.rules.run(snap, DPB.state.session);
     DPB.state.findings = DPB.ai.resolve(found, rescan);
     DPB.ledger.recordFindings(DPB.state.findings);
-    // Results page: walk up to 3 flights to the payment page in background tabs and show their real price.
+    // Results page: get the look-ahead ready; it checks a flight only when the user taps its "Real price" button.
     if (lookahead && !snap.summary && !DPB.state.readOnly) lookahead.maybeStart(rescan);
     DPB.state.forecast = snap.summary ? null : (lookahead && lookahead.forecast()) || DPB.ledger.forecast();
     if (snap.step === 'Done') await DPB.ledger.finish();

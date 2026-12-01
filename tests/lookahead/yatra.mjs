@@ -137,9 +137,9 @@ try {
     await send('Page.navigate', { url: 'https://flight.yatra.com/air-search-ui/dom2/trigger?v=' + variant }, pageId);
     const agent = (expression) => evaluate(pageId, expression, contexts.get(pageId));
     await until(async () => contexts.has(pageId) &&
-      (await agent('window.DPB?.lookahead?.state.status').catch(() => '')) === 'ready', 'Find real price (' + variant + ')');
+      (await agent('window.DPB?.lookahead?.state.status').catch(() => '')) === 'ready', 'Real price button (' + variant + ')');
     assert.deepEqual(await agent('DPB.lookahead.state.flights.map((f) => f.id)'), ['6E-2150@17:10']);
-    await agent('DPB.lookahead.start().then(() => true)');
+    await agent("DPB.lookahead.start('6E-2150@17:10').then(() => true)");
     const result = await until(() => agent("DPB.lookahead.state.results['6E-2150@17:10'] || null"), 'look-ahead result (' + variant + ')');
     assert.equal(result.status, want.status, variant + ': ' + result.reason + ' (reached ' + result.reachedStep + ')');
     if (want.status === 'ok') {

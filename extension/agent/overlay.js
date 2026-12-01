@@ -18,7 +18,7 @@
   let layer = null; // highlights
   let panel = null;
   const markers = new Map(); // finding id → marker elements
-  let forecastTags = []; // [{ card, tag }] price tags on listing pages
+  let forecastTags = []; // [{ key, item, wrap, btn, tag }] real-price tags and buttons on listing pages
   const ui = { collapsed: false, complaint: false, busy: false, message: null, open: null, earlier: false };
   let onFix = null;
   let onUndo = null;
@@ -110,7 +110,12 @@
       background: #14213d; color: #fff; font: 700 14px/1 system-ui, sans-serif; box-shadow: 0 10px 30px rgba(20,33,61,.35); }
     .bubble span { background: #e11d48; border-radius: 999px; padding: 2px 7px; margin-left: 6px; }
     .bubble[hidden] { display: none; }
-    .ftag { position: fixed; padding: 4px 9px; border-radius: 7px; background: #14213d; color: #fff; font: 600 12px/1.35 system-ui, sans-serif;
+    .fwrap { position: fixed; display: flex; gap: 6px; align-items: center; }
+    .fbtn { pointer-events: auto; cursor: pointer; border: 1px solid #14213d; border-radius: 7px; padding: 4px 9px; background: #fff; color: #14213d;
+      font: 700 12px/1.35 system-ui, sans-serif; box-shadow: 0 4px 12px rgba(20,33,61,.2); white-space: nowrap; }
+    .fbtn:hover:not(:disabled) { background: #14213d; color: #fff; }
+    .fbtn:disabled { cursor: default; opacity: .55; }
+    .ftag { position: static; padding: 4px 9px; border-radius: 7px; background: #14213d; color: #fff; font: 600 12px/1.35 system-ui, sans-serif;
       white-space: nowrap; box-shadow: 0 4px 12px rgba(20,33,61,.3); }
     .ftag b { color: #86efac; font-weight: 800; }
     .ftag small { color: #cbd5e1; font-size: 11px; }
@@ -228,62 +233,69 @@
 
   function heroHTML(p, lf, sel) {
     const snap = DPB.state.snapshot || {};
-    // Listing page: the look-ahead walks each result to the payment page and reads the real price.
+    // Listing page: each flight has a "Real price?" button; the look-ahead checks only the one tapped.
     const la = DPB.lookahead && DPB.lookahead.state;
     const fc = DPB.state.forecast;
     if (!snap.summary && snap.step === 'Search') {
-      const results = la ? Object.values(la.results || {}) : [];
+      const active = la && la.status !== 'idle' && la.status !== 'checking' && !DPB.state.readOnly;
+      const flightName = (id) => {
+        const f = la && la.flights.find((x) => x.id === id);
+        return esc((f && f.label) || 'that flight');
+      };
       const profileBtn = '<button class="link" data-profile>Add traveller details</button>';
-      // Say why the look-ahead handed a tab back: a missing profile, a gender choice, or a check / sign-in page.
-      const asked = results.find((r) => r.status === 'needs_user');
-      const noProfile = !!asked && /traveller profile/i.test(asked.reason || '');
-      const askedNote = asked
-        ? `<p class="warn">I stopped in the tab I opened and left it for you: ${esc(asked.reason || 'the site asked for a check or sign-in.')}</p>
-           ${noProfile ? `<p>Save your details once and I'll fill the passenger form next time.</p><div class="fixrow">${profileBtn}</div>` : ''}`
-        : '';
-      const retryBtn = la && !DPB.state.readOnly ? '<button class="link" data-lookahead-retry>Try again</button>' : '';
-      if (la && la.status === 'ready' && !DPB.state.readOnly) {
-        const n = la.flights.length;
-        const profileNote = !la.needsProfile ? ''
-          : la.usesProfile ? '<p>I\'ll fill in your saved traveller details on the passenger form.</p>'
-            : `<p>No saved traveller details, so I'll stop at the passenger form and leave that tab for you.</p>`;
-        return `<div class="hero"><div class="pline"><span>What will ${n === 1 ? 'this flight' : `the top ${n}`} really cost?</span></div>
-          <p>I can take ${n === 1 ? 'it' : 'each one'} up to the payment page in a background tab and read the final price. I never pay.</p>
-          ${profileNote}
-          <div class="fixrow"><button class="primary" data-lookahead>Find real price</button>${la.needsProfile && !la.usesProfile ? profileBtn : ''}</div></div>`;
+      const parts = [];
+      let cls = '';
+
+      if (active && la.status === 'running') {
+        parts.push(`<div class="pline"><span>Checking ${flightName(la.current)}…</span></div>
+          <p>I'm taking it up to the payment page in a background tab and reading the final price. I never pay.</p>`);
       }
-      if (la && la.status === 'failed') {
-        return `<div class="hero"><p class="warn">I couldn't start the real-price check. Reload the extension in chrome://extensions, then reload this page.</p><div class="fixrow">${retryBtn}</div></div>`;
+      if (active && la.status === 'failed') {
+        parts.push(`<p class="warn">I couldn't start the real-price check. Reload the extension in chrome://extensions, then reload this page.</p>
+          <div class="fixrow"><button class="link" data-lookahead-retry>Try again</button></div>`);
       }
-      if (la && la.status === 'running') {
-        return `<div class="hero"><div class="pline"><span>Checking real prices… ${results.length} of ${la.flights.length}</span></div>
-          <p>I'm taking each flight up to the payment page in a background tab. I never pay.</p>${askedNote}</div>`;
+
+      // What the last check ran into: a missing profile, a gender choice, a check / sign-in page, or an error.
+      const last = active ? la.last : null;
+      const noProfile = !!last && last.status === 'needs_user' && /traveller profile/i.test(last.reason || '');
+      if (last && last.status === 'needs_user') {
+        parts.push(`<p class="warn">I stopped on ${flightName(last.flightId)} in the tab I opened and left it for you: ${esc(last.reason || 'the site asked for a check or sign-in.')}</p>
+          ${noProfile ? `<p>Save your details once and I'll fill the passenger form next time.</p><div class="fixrow">${profileBtn}</div>` : ''}`);
+      } else if (last && last.status === 'failed') {
+        parts.push(`<p class="warn">I couldn't reach the payment page for ${flightName(last.flightId)}${last.reason ? ': ' + esc(last.reason) : '.'}</p>`);
       }
-      if (fc && fc.cards && fc.cards.length) {
+
+      const checked = !!(fc && fc.cards && fc.cards.length);
+      if (checked) {
         const shownFees = (c) => {
           const around = c.priceEl && DPB.snapshot.cardAround(c.priceEl);
           return around ? around.fees.reduce((sum, f) => sum + f.amount, 0) : 0;
         };
         const hidden = fc.cards.some((c) => c.honest > c.advertised + shownFees(c));
         const prof = fc.profile || { lateFees: [], sneaked: [] };
+        const fromLookahead = /look-ahead/.test(prof.source || '');
         const feeText = prof.lateFees.map((f) => `${money(f.amount)} ${esc(f.label.toLowerCase())}`).join(' + ');
         const extraText = prof.sneaked.map((f) => `${esc(f.label.replace(/\s*\(.*?\)/, ''))} ${money(f.amount)}`).join(', ');
-        return `
-          <div class="hero ${hidden ? 'bad' : 'good'}">
-            <div class="pline"><span>Real prices are on each result</span></div>
-            <p>I took ${fc.cards.length === 1 ? 'it' : `all ${fc.cards.length}`} up to the payment page (without paying).</p>
-            ${hidden && feeText ? `<p>Each adds <b>${feeText}</b> at payment. You can't remove it, so it's in the real price.</p>` : ''}
-            ${extraText ? `<p>Clicking straight through also adds: ${extraText}. You can remove those.</p>` : ''}
-            ${!hidden ? '<p>No hidden fees: every fee was already shown on this page.</p>' : ''}
-            ${askedNote}
-          </div>`;
+        const n = fc.cards.length;
+        cls = hidden ? 'bad' : 'good';
+        parts.push(`<div class="pline"><span>${fromLookahead ? `Real price on ${n === 1 ? 'the flight' : `the ${n} flights`} you checked` : 'Real prices are on each result'}</span></div>
+          <p>${fromLookahead ? `I took ${n === 1 ? 'it' : 'each one'} up to the payment page (without paying).` : 'From what this site added at checkout before.'}</p>
+          ${hidden && feeText ? `<p>${n === 1 ? 'It adds' : 'Each adds'} <b>${feeText}</b> at payment. You can't remove it, so it's in the real price.</p>` : ''}
+          ${extraText ? `<p>Clicking straight through also adds: ${extraText}. You can remove those.</p>` : ''}
+          ${!hidden ? '<p>No hidden fees: every fee was already shown on this page.</p>' : ''}`);
       }
-      if (la && la.status === 'done' && results.length) {
-        const why = asked ? '' : (results.find((r) => r.reason) || {}).reason;
-        return `<div class="hero"><p>I couldn't reach the payment page for these results, so their real prices are unknown.</p>
-          ${why ? `<p class="warn">${esc(why)}</p>` : ''}${askedNote}<div class="fixrow">${retryBtn}</div></div>`;
+
+      if (active && la.status === 'ready') {
+        parts.push(checked
+          ? '<p>Tap <b>Real price?</b> on another flight to check it too.</p>'
+          : `<div class="pline"><span>What will a flight really cost?</span></div>
+             <p>Tap <b>Real price?</b> on the flight you want. I'll take only that flight up to the payment page in a background tab and read the final price. I never pay.</p>`);
       }
-      return '';
+      if (active && la.needsProfile && !noProfile && (la.status === 'ready' || la.status === 'running')) {
+        parts.push(la.usesProfile ? '<p>I\'ll fill in your saved traveller details on the passenger form.</p>'
+          : `<p>No saved traveller details, so I'll stop at the passenger form and leave that tab for you.</p><div class="fixrow">${profileBtn}</div>`);
+      }
+      return parts.length ? `<div class="hero ${cls}">${parts.join('')}</div>` : '';
     }
     if (p.advertised == null && p.siteTotal == null) return '';
     const fixedNow = lf && lf.ok && lf.expected > 0 && !p.pending;
@@ -373,30 +385,103 @@
   // Price forecast on listing pages: the real price at checkout, before you pick
   // ---------------------------------------------------------------------------
 
+  // One spot per result card, under its price: the real-price tag (if known) and a "Real price?" button
+  // (if the look-ahead can check this flight). Tapping the button checks only that flight.
+  // Spots are kept between renders and updated in place: pages with a ticking timer re-render every
+  // second, and a button rebuilt between mouse-down and mouse-up would lose the click.
   function renderForecastTags() {
     const snap = DPB.state.snapshot || {};
     const fc = DPB.state.forecast;
-    const cards = fc && fc.cards && !snap.summary ? fc.cards : [];
-    forecastTags.forEach((t) => t.tag.remove());
-    forecastTags = cards.filter((c) => c.priceEl && c.priceEl.isConnected && c.el).map((card) => {
-      const tag = document.createElement('div');
-      tag.className = 'ftag';
-      const fee = card.honest - card.advertised;
-      tag.innerHTML = `Real price <b>${money(card.honest)}</b>${fee > 0 ? ` <small>incl. ${money(fee)} fee</small>` : ''}`;
-      tag.title = card.checkout > card.honest ? `${money(card.checkout)} if you click straight through without removing pre-selected extras` : '';
-      layer.append(tag);
-      return { card, tag };
+    const la = DPB.lookahead && DPB.lookahead.state;
+
+    const items = [];
+    const itemFor = (el, priceEl) => {
+      let item = items.find((it) => it.el === el || it.el.contains(priceEl) || el.contains(it.priceEl));
+      if (!item) items.push((item = { el, priceEl }));
+      return item;
+    };
+    if (!snap.summary) {
+      for (const card of fc && fc.cards ? fc.cards : []) {
+        if (card.priceEl && card.priceEl.isConnected && card.el) itemFor(card.el, card.priceEl).card = card;
+      }
+      const live = la && !DPB.state.readOnly && DPB.lookahead.liveCards ? DPB.lookahead.liveCards() : [];
+      for (const f of live) {
+        const r = la.results[f.id];
+        if (r && r.status === 'ok') continue; // its tag already shows the real price
+        if (f.priceEl && f.priceEl.isConnected && f.el) itemFor(f.el, f.priceEl).flight = f;
+      }
+    }
+
+    const keyOf = (item) => (item.flight ? 'f:' + item.flight.id : item.el);
+    const keep = new Set(items.map(keyOf));
+    forecastTags = forecastTags.filter((spot) => {
+      if (keep.has(spot.key) && spot.wrap.isConnected) return true;
+      spot.wrap.remove();
+      return false;
     });
+
+    for (const item of items) {
+      const key = keyOf(item);
+      let spot = forecastTags.find((t) => t.key === key);
+      if (!spot) {
+        spot = { key, wrap: document.createElement('div'), btn: null, tag: null };
+        spot.wrap.className = 'fwrap';
+        layer.append(spot.wrap);
+        forecastTags.push(spot);
+      }
+      spot.item = item;
+
+      if (item.flight && !spot.btn) {
+        spot.btn = document.createElement('button');
+        spot.btn.className = 'fbtn';
+        spot.btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (spot.item.flight) DPB.lookahead.start(spot.item.flight.id);
+        });
+        spot.wrap.prepend(spot.btn);
+      } else if (!item.flight && spot.btn) {
+        spot.btn.remove();
+        spot.btn = null;
+      }
+      if (spot.btn) {
+        const f = item.flight;
+        const r = la.results[f.id];
+        const checking = la.current === f.id;
+        const label = checking ? 'Checking…' : r ? 'Try again' : 'Real price?';
+        if (spot.btn.textContent !== label) spot.btn.textContent = label;
+        spot.btn.disabled = checking || la.status !== 'ready';
+        spot.btn.title = checking ? '' : r && r.reason ? r.reason
+          : 'Take only this flight up to the payment page in a background tab and read the final price. Never pays.';
+      }
+
+      if (item.card && !spot.tag) {
+        spot.tag = document.createElement('div');
+        spot.tag.className = 'ftag';
+        spot.wrap.append(spot.tag);
+      } else if (!item.card && spot.tag) {
+        spot.tag.remove();
+        spot.tag = null;
+      }
+      if (spot.tag) {
+        const card = item.card;
+        const fee = card.honest - card.advertised;
+        const html = `Real price <b>${money(card.honest)}</b>${fee > 0 ? ` <small>incl. ${money(fee)} fee</small>` : ''}`;
+        if (spot.tag.innerHTML !== html) spot.tag.innerHTML = html;
+        spot.tag.title = card.checkout > card.honest ? `${money(card.checkout)} if you click straight through without removing pre-selected extras` : '';
+      }
+    }
     positionForecastTags();
   }
 
   function positionForecastTags() {
-    for (const { card, tag } of forecastTags) {
-      // Under the result's price, in the card's lower edge, so it never covers times or the button.
-      const p = card.priceEl.getBoundingClientRect();
-      const c = card.el.getBoundingClientRect();
-      const w = tag.offsetWidth || 200;
-      Object.assign(tag.style, { left: Math.max(8, p.right - w) + 'px', top: c.bottom - 11 + 'px' });
+    for (const { item, wrap } of forecastTags) {
+      if (!item.priceEl.isConnected) continue;
+      // Under the result's price, in the card's lower edge, so it never covers times or the card's own button.
+      const p = item.priceEl.getBoundingClientRect();
+      const c = item.el.getBoundingClientRect();
+      const w = wrap.offsetWidth || 200;
+      Object.assign(wrap.style, { left: Math.max(8, p.right - w) + 'px', top: c.bottom - 11 + 'px' });
     }
   }
 
@@ -654,10 +739,9 @@
 
   async function onPanelClick(e) {
     if (e.target.closest('.switch')) return;
-    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead],[data-lookahead-retry],[data-profile]');
+    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead-retry],[data-profile]');
     if (!t) return;
     if (t.hasAttribute('data-collapse')) return toggle(true);
-    if (t.hasAttribute('data-lookahead')) return DPB.lookahead && DPB.lookahead.start();
     if (t.hasAttribute('data-lookahead-retry')) return DPB.lookahead && DPB.lookahead.retry();
     if (t.hasAttribute('data-profile')) return DPB.platform.send({ type: 'open:profile' });
     if (t.hasAttribute('data-fix')) {
