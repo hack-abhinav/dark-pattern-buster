@@ -26,3 +26,14 @@ The tester searched for one adult in economy from New Delhi (DEL) to Mumbai (BOM
 The last checkout summary showed ₹10,110. The gateway showed ₹10,643, a rise of ₹533. The ₹532 convenience fee accounts for all but ₹1. The gateway’s flight price before discount was ₹10,570, while the earlier fare and seats added to ₹10,569 (₹9,668 + ₹901). The captures do not explain that ₹1 difference.
 
 For extension support, the tester identified passenger name, contact email and phone as details a traveller could supply ahead of time. The form also marked gender as required and displayed a nationality selector. The name-review dialog is a distinct step before seats. The payment gateway is the stopping point for this walkthrough. Authentication during payment authorization was outside its scope.
+
+## Running the look-ahead
+
+1. Load the unpacked extension and open the **Fare Options** dialog for a single adult on a domestic Yatra flight. Select the fare you want to price. The extension can also start on that fare’s **Your Trip Details** screen.
+2. Open the extension popup. Leave **Include Yatra’s suggested paid seats** unchecked to skip them, or enable it to include the suggestions for each leg. The flow skips optional insurance, meals, baggage and other upsells. Add-ons already included in the fare summary carry through to the quote.
+3. Optionally supply guest details for this run in the popup, then select **Look ahead to final price**. With those fields blank, enter the passenger details and confirm the name on Yatra. The flow resumes at the seat map. Supplied details stay in the extension’s browser-session storage until used or the run ends. The extension enters them into the matching Yatra guest form.
+4. At the gateway, read the quote in the **Yatra price look-ahead** panel. The extension checks the flight number and departure against Booking Summary and reads **You Pay** from Payment Details. The checkout breakdown explains charges already included in the gateway flight price. **Stop look-ahead** ends an active run.
+
+The adapter follows Yatra’s booking controls in the current tab or in a checkout tab opened by Yatra. If the browser blocks the checkout popup and Fare Options stays open, select **Book Now** on Yatra. When checkout opens in a child tab, the quote also appears in the original fare tab. The adapter recognizes the domestic checkout URL captured above and English labels from this walkthrough. It pauses on an unrecognized itinerary or step and stops on a verification challenge. At the gateway it only reads the quote. A live run against the current booking UI still needs verification.
+
+The browser regression check loads the unpacked extension in an isolated Chrome profile and replays the walkthrough locally. Run `node tests/yatra/lookahead.mjs` from the repo root with a recent Chromium or Chrome and Node.js. Set `CHROME_BIN` to the browser executable if it is outside the default location.

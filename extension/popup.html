@@ -17,12 +17,33 @@
     #status, #health { font-size: 12px; }
     .ok { color: #15803d; }
     .warn { color: #b45309; }
+    #yatra { border-bottom: 1px solid #d6dae3; padding-bottom: 12px; }
+    #yatra form, #yatra details[open] { display: grid; gap: 8px; }
+    #yatra .choice { display: flex; align-items: center; gap: 6px; }
     footer { padding: 8px 14px 12px; font-size: 11.5px; color: #5b6475; border-top: 1px solid #eef0f5; }
   </style>
 </head>
 <body>
   <header><div class="logo">DPB</div><b>Dark Pattern Buster</b></header>
   <main>
+    <section id="yatra" hidden>
+      <form id="lookahead">
+        <strong>Yatra price look-ahead</strong>
+        <p>Choose a flight with View Fares and select your fare. Look ahead follows that fare to the payment gateway.</p>
+        <label class="choice"><input type="checkbox" id="suggested-seats"> Include Yatra’s suggested paid seats</label>
+        <details>
+          <summary>Guest details for this run (optional)</summary>
+          <p>For one adult with an Indian phone number. Leave blank to enter the details on Yatra.</p>
+          <label>First and middle name <input id="guest-first" autocomplete="off"></label>
+          <label>Last name <input id="guest-last" autocomplete="off"></label>
+          <label>Email <input id="guest-email" type="email" autocomplete="off"></label>
+          <label>Phone (+91) <input id="guest-phone" type="tel" pattern="[0-9]{10}" autocomplete="off"></label>
+          <label>Gender <select id="guest-gender"><option value="">Choose…</option><option>Male</option><option>Female</option></select></label>
+        </details>
+        <button class="primary" type="submit">Look ahead to final price</button>
+        <p id="yatra-status" role="status"></p>
+      </form>
+    </section>
     <p>Runs by itself on the FlyCheapo demo. On any other checkout, run a read-only check: it flags tricks and changes nothing.</p>
     <button class="primary" id="check">Check this page (read-only)</button>
     <div id="status"></div>

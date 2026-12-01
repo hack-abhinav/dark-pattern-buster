@@ -10,7 +10,7 @@
 - We must never make real bookings or real payments during a demo.
 - A site we control shows all 9 traps, one at a time or all together, and has an honest mode for checking false alarms.
 
-On real airline sites we'll only run **read-only checks**: the agent flags tricks, but changes nothing and never reaches payment.
+The general extension scan on airline sites is read-only. Yatra also has a separate, user-started price look-ahead that follows a selected fare and stops at the gateway. [Yatra walkthrough](08-real-site-recon.md)
 
 ## The five booking steps
 
