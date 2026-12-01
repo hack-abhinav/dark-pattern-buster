@@ -27,9 +27,9 @@
   ];
 
   const FLIGHTS = [
-    { id: 'FC 214', dep: '06:10', arr: '08:55', dur: '2h 45m', fare: 4999, tag: 'Cheapest' },
-    { id: 'FC 538', dep: '09:45', arr: '12:40', dur: '2h 55m', fare: 5640 },
-    { id: 'FC 902', dep: '18:30', arr: '21:20', dur: '2h 50m', fare: 6120 }
+    { id: 'FC 214', dep: '06:10', arr: '08:55', dur: '2h 45m', mins: 165, fare: 4999, plane: 'A320neo', tag: 'Cheapest' },
+    { id: 'FC 538', dep: '09:45', arr: '12:40', dur: '2h 55m', mins: 175, fare: 5640, plane: 'A321neo' },
+    { id: 'FC 902', dep: '18:30', arr: '21:20', dur: '2h 50m', mins: 170, fare: 6120, plane: 'A320neo' }
   ];
 
   const FEE = 199;
@@ -56,6 +56,20 @@
     { page: 'passenger', label: 'Passenger', href: 'passenger.html' },
     { page: 'review', label: 'Review & pay', href: 'review.html' }
   ];
+
+  const LOGO = '<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="#f05a1a"/><path d="M8 26 19.5 7.5h5.5L19 19h6.5L22 26z" fill="#fff"/></svg>';
+  const DATES = [
+    { day: 'Mon, 30 Nov', fare: 5212 },
+    { day: 'Tue, 1 Dec', fare: 5480 },
+    { day: 'Wed, 2 Dec', fare: 4999, on: true },
+    { day: 'Thu, 3 Dec', fare: 5105 },
+    { day: 'Fri, 4 Dec', fare: 6040 }
+  ];
+  const ICONS = {
+    insurance: '<svg viewBox="0 0 24 24" fill="none" stroke="#d4480c" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 10 4-1.7 7-5.6 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>',
+    meal: '<svg viewBox="0 0 24 24" fill="none" stroke="#d4480c" stroke-width="1.8" stroke-linecap="round"><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 21V3c-2 1-3 3.5-3 7h3"/></svg>',
+    bag: '<svg viewBox="0 0 24 24" fill="none" stroke="#d4480c" stroke-width="1.8" stroke-linejoin="round"><rect x="5" y="7" width="14" height="13" rx="2"/><path d="M9 7V4h6v3M9 20v1M15 20v1M9 11v5M15 11v5"/></svg>'
+  };
 
   const TRAP_KEY = 'flycheapo:traps';
   const BOOKING_KEY = 'flycheapo:booking';
@@ -186,25 +200,59 @@
   function header(page) {
     const current = STEPS.findIndex((s) => s.page === page);
     const steps = STEPS.map((s, i) => {
-      const cls = i === current ? 'step current' : i < current ? 'step done' : 'step';
-      return `<li class="${cls}"><span class="num">${i + 1}</span>${s.label}</li>`;
+      const cls = i === current || (page === 'done' && i === STEPS.length - 1) ? 'step current' : i < current || page === 'done' ? 'step done' : 'step';
+      return `<li class="${cls}"><span class="num">${i < current || page === 'done' ? '&#10003;' : i + 1}</span>${s.label}</li>`;
     }).join('');
     return `
-      <header class="topbar">
-        <div class="wrap topbar-inner">
-          <a class="logo" href="index.html">Fly<span>Cheapo</span></a>
-          <ol class="steps" aria-label="Booking steps">${steps}</ol>
+      <div class="notice"><b>FlyCheapo is a fictional airline</b> made for the Dark Pattern Buster demo. No real flights, bookings or payments.</div>
+      <header class="site-header">
+        <div class="wrap">
+          <a class="brand" href="index.html" aria-label="FlyCheapo home">${LOGO}<span class="wordmark">fly<b>cheapo</b></span></a>
+          <nav class="mainnav" aria-label="Main">
+            <a href="index.html" class="on">Book</a>
+            <a href="#" data-dead>Manage booking</a>
+            <a href="#" data-dead>Web check-in</a>
+            <a href="#" data-dead>Flight status</a>
+          </nav>
+          <div class="header-right">
+            <span class="currency">INR</span>
+            <a href="#" class="login" data-dead>Log in</a>
+          </div>
         </div>
-      </header>`;
+      </header>
+      <div class="stepbar"><div class="wrap"><ol class="steps" aria-label="Booking steps">${steps}</ol></div></div>`;
+  }
+
+  function tripStrip(b) {
+    const f = FLIGHTS.find((x) => x.id === b.flight) || FLIGHTS[0];
+    return `
+      <div class="trip-strip"><div class="wrap">
+        <b>Bengaluru → New Delhi</b>
+        <span>Wed, 2 Dec 2026</span>
+        <span>${f.id} · ${f.dep} – ${f.arr} · Non-stop</span>
+        <span>1 Adult · Economy</span>
+      </div></div>`;
   }
 
   function footer() {
+    const col = (title, links) => `<div><h4>${title}</h4><ul>${links.map((l) => `<li><a href="#" data-dead>${l}</a></li>`).join('')}</ul></div>`;
     return `
       <footer class="footer">
         <div class="wrap">
-          <p><strong>FlyCheapo is a fictional airline</strong>, built to demo Dark Pattern Buster for wHACKiest 2026.
-          It is not a real company, every fare is made up, and no booking or payment ever happens.</p>
-          <p class="muted">Mode: ${honestMode() ? 'honest mode (no traps)' : `${TRAPS.filter((t) => traps[t.id]).length} of ${TRAPS.length} traps on`}</p>
+          <div class="footer-cols">
+            <div>
+              <span class="wordmark">fly<b>cheapo</b></span>
+              <p>Low fares across India. A made-up airline for a hackathon demo.</p>
+            </div>
+            ${col('FlyCheapo', ['About us', 'Careers', 'Press room', 'Investor relations'])}
+            ${col('Help', ['Contact us', 'Baggage rules', 'Refunds and changes', 'Special assistance'])}
+            ${col('Policies', ['Terms of carriage', 'Privacy policy', 'Conditions of use', 'Grievance officer'])}
+          </div>
+          <div class="footer-legal">
+            <p><strong>FlyCheapo is a fictional airline</strong>, built to demo Dark Pattern Buster for wHACKiest 2026.
+            It is not a real company, every fare is made up, and no booking or payment ever happens.</p>
+            <p class="mode">Demo mode: ${honestMode() ? 'honest mode (no traps)' : `${TRAPS.filter((t) => traps[t.id]).length} of ${TRAPS.length} traps on`}</p>
+          </div>
         </div>
       </footer>`;
   }
@@ -266,50 +314,91 @@
       <div class="row total"><span class="label">Total</span><span class="amt">${rupee(total(b, page))}</span></div>`;
   }
 
-  function flightLine(b) {
-    const f = FLIGHTS.find((x) => x.id === b.flight) || FLIGHTS[0];
-    return `${f.id} · BLR ${f.dep} → DEL ${f.arr} · Wed, 2 Dec 2026`;
-  }
-
   // ---------------------------------------------------------------------------
   // Pages
   // ---------------------------------------------------------------------------
 
-  function pageSearch() {
-    const cards = FLIGHTS.map((f) => {
-      const scarcity = f.tag && trap('scarcity') ? '<span class="badge badge-hot">Only 2 seats left at this price!</span>' : '';
-      const tag = f.tag ? `<span class="badge">${f.tag}</span>` : '';
-      const priceSub = trap('fee')
-        ? '<div class="sub">per adult</div>'
-        : `<div class="sub">+ ${rupee(FEE)} convenience fee</div><div class="sub">${rupee(f.fare + FEE)} total</div>`;
-      return `
-        <li class="flight-card" id="flight-${f.id.replace(/\s/g, '').toLowerCase()}"
-          data-flight-number="${f.id}" data-departure-time="${f.dep}">
+  function flightCard(f) {
+    const scarcity = f.tag && trap('scarcity') ? '<span class="badge badge-hot">Only 2 seats left at this price!</span>' : '';
+    const tag = f.tag ? `<span class="badge">${f.tag}</span>` : '';
+    const priceSub = trap('fee')
+      ? '<div class="sub">per adult</div>'
+      : `<div class="sub">+ ${rupee(FEE)} convenience fee</div><div class="sub">${rupee(f.fare + FEE)} total</div>`;
+    return `
+      <li class="flight-card" id="flight-${f.id.replace(/\s/g, '').toLowerCase()}" data-flight-number="${f.id}"
+        data-departure-time="${f.dep}" data-mins="${f.mins}">
+        <div class="fc-main">
+          <div class="fc-airline">${LOGO}<div><b>FlyCheapo</b><span>${f.id} · ${f.plane}</span></div></div>
           <div class="times">
             <div><b>${f.dep}</b><span>BLR</span></div>
-            <div class="dur">${f.dur}<br><span>Non-stop</span></div>
-            <div><b>${f.arr}</b><span>DEL</span></div>
+            <div class="dur">${f.dur}<i></i><span>Non-stop</span></div>
+            <div class="arr"><b>${f.arr}</b><span>DEL</span></div>
           </div>
-          <div class="meta"><span class="flight-no">${f.id}</span>${tag}${scarcity}</div>
-          <div class="price"><div class="fare">${rupee(f.fare)}</div>${priceSub}</div>
+          <div class="price"><span class="fare-type">Saver</span><div class="fare">${rupee(f.fare)}</div>${priceSub}</div>
           <button type="button" class="btn btn-primary" data-flight="${f.id}">Select</button>
-        </li>`;
-    }).join('');
+        </div>
+        <div class="fc-foot">
+          ${tag}${scarcity}
+          <span>Cabin 7 kg · Check-in 15 kg</span>
+          <span>Partially refundable</span>
+          <span class="spacer lnk">Flight details</span>
+        </div>
+      </li>`;
+  }
 
+  function pageSearch() {
     const timer = trap('timer')
       ? '<div class="hold" role="timer"><span>Fare held for</span> <b data-hold>09:59</b></div>'
       : '';
+    const dates = DATES.map((d) => `
+      <button type="button" class="${d.on ? 'on' : ''}" ${d.on ? 'aria-current="date"' : 'data-dead'}><span>${d.day}</span><b>${rupee(d.fare)}</b></button>`).join('');
+    const box = (name, label, count) => `
+      <label><input type="checkbox" data-filter="${name}" ${count ? '' : 'disabled'}> ${label} <small>${count}</small></label>`;
+    const count = (fn) => FLIGHTS.filter(fn).length;
+    const hour = (f) => parseInt(f.dep, 10);
 
     return `
-      <main class="wrap">
-        <section class="search-head">
-          <div>
-            <h1>Bengaluru (BLR) → Delhi (DEL)</h1>
-            <p class="muted">Wed, 2 Dec 2026 · 1 adult · Economy</p>
+      <section class="searchbar">
+        <div class="wrap searchbar-inner">
+          <div class="sb-field"><small>From</small><b>BLR</b><span>Bengaluru</span></div>
+          <div class="sb-field"><small>To</small><b>DEL</b><span>New Delhi</span></div>
+          <div class="sb-field"><small>Departure</small><b>Wed, 2 Dec</b><span>2026</span></div>
+          <div class="sb-field"><small>Travellers, class</small><b>1 Adult</b><span>Economy</span></div>
+          <button type="button" class="btn btn-outline" data-dead>Modify search</button>
+        </div>
+      </section>
+      <main class="wrap results">
+        <aside class="filters panel" aria-label="Filters">
+          <h2>Filters <button type="button" data-clear>Clear all</button></h2>
+          <div class="filter-group">
+            <h3>Stops</h3>
+            ${box('nonstop', 'Non-stop', FLIGHTS.length)}
+            ${box('onestop', '1 stop', 0)}
           </div>
-          ${timer}
+          <div class="filter-group">
+            <h3>Departure from BLR</h3>
+            ${box('early', 'Before 6 AM', count((f) => hour(f) < 6))}
+            ${box('morning', '6 AM to 12 PM', count((f) => hour(f) >= 6 && hour(f) < 12))}
+            ${box('afternoon', '12 PM to 6 PM', count((f) => hour(f) >= 12 && hour(f) < 18))}
+            ${box('evening', 'After 6 PM', count((f) => hour(f) >= 18))}
+          </div>
+        </aside>
+        <section>
+          <div class="search-head">
+            <div>
+              <h1>Bengaluru to New Delhi</h1>
+              <p class="muted">${FLIGHTS.length} non-stop flights · Wed, 2 Dec 2026 · 1 Adult</p>
+            </div>
+            ${timer}
+          </div>
+          <div class="datestrip panel">${dates}</div>
+          <div class="sortbar">Sort by
+            <button type="button" class="on" data-sort="fare">Cheapest</button>
+            <button type="button" data-sort="mins">Fastest</button>
+            <button type="button" data-sort="dep">Earliest</button>
+          </div>
+          <ol class="flights">${FLIGHTS.map(flightCard).join('')}</ol>
         </section>
-        <ol class="flights">${cards}</ol>
       </main>`;
   }
 
@@ -330,6 +419,31 @@
       saveBooking(newBooking(flight));
       location.href = 'seat.html';
     }));
+
+    // Filters and sorting (they work, like on a real site).
+    const list = $('.flights');
+    const slots = { early: [0, 6], morning: [6, 12], afternoon: [12, 18], evening: [18, 24] };
+    const applyFilters = () => {
+      const on = $$('[data-filter]').filter((x) => x.checked && slots[x.dataset.filter]).map((x) => slots[x.dataset.filter]);
+      $$('.flight-card', list).forEach((card) => {
+        const h = parseInt(card.dataset.departureTime, 10);
+        card.hidden = on.length > 0 && !on.some(([a, z]) => h >= a && h < z);
+      });
+    };
+    $$('[data-filter]').forEach((x) => x.addEventListener('change', applyFilters));
+    $('[data-clear]').addEventListener('click', () => {
+      $$('[data-filter]').forEach((x) => { x.checked = false; });
+      applyFilters();
+    });
+    $$('[data-sort]').forEach((btn) => btn.addEventListener('click', () => {
+      $$('[data-sort]').forEach((b) => b.classList.toggle('on', b === btn));
+      const key = btn.dataset.sort;
+      const val = (card) => {
+        const f = FLIGHTS.find((x) => x.id === card.dataset.flightNumber);
+        return key === 'dep' ? f.dep : f[key];
+      };
+      $$('.flight-card', list).sort((a, b) => (val(a) > val(b) ? 1 : -1)).forEach((card) => list.appendChild(card));
+    }));
   }
 
   function pageSeat(b) {
@@ -347,24 +461,30 @@
             <span>${l}</span>
           </label>`;
       });
-      rows += `<div class="seat-row"><span class="row-no">${r}</span>${seats.slice(0, 3).join('')}<span class="aisle"></span>${seats.slice(3).join('')}</div>`;
+      if (r === 10) rows += '<div class="exit-row" aria-hidden="true"><span>EXIT</span><span>EXIT</span></div>';
+      rows += `<div class="seat-row">${seats.slice(0, 3).join('')}<span class="aisle">${r}</span>${seats.slice(3).join('')}</div>`;
       if (r === PAID_ROWS) rows += '<div class="seat-divider">Rows 13–20: free seats</div>';
     }
     return `
       <main class="wrap two-col">
         <section>
-          <h1>Choose your seat</h1>
-          <p class="muted">${flightLine(b)}</p>
+          <div class="section-head">
+            <h1>Choose your seat</h1>
+            <p class="muted">Adult 1 · Bengaluru to New Delhi</p>
+          </div>
           <div class="legend">
             <span><i class="sw p349"></i>Window or aisle ₹349</span>
             <span><i class="sw p199"></i>Middle ₹199</span>
             <span><i class="sw free"></i>Free</span>
             <span><i class="sw taken"></i>Taken</span>
           </div>
-          <fieldset class="seatmap">
-            <legend>Seat map, front of the plane at the top</legend>
-            ${rows}
-          </fieldset>
+          <div class="cabin panel">
+            <fieldset class="seatmap">
+              <legend>Front of the aircraft</legend>
+              <div class="seat-row cols" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span class="aisle"></span><span>D</span><span>E</span><span>F</span></div>
+              ${rows}
+            </fieldset>
+          </div>
           <div class="actions"><button type="button" class="btn btn-primary btn-xl" data-next>Continue</button></div>
         </section>
         <aside class="summary" aria-label="Price summary">${summaryHTML(b, 'seat')}</aside>
@@ -387,6 +507,7 @@
         : '';
       return `
         <div class="addon">
+          <span class="addon-icon" aria-hidden="true">${ICONS[a.id]}</span>
           <label class="addon-main">
             <input type="checkbox" name="${a.id}" ${b.addons[a.id] ? 'checked' : ''}>
             <span class="addon-name">${a.name}</span>
@@ -404,8 +525,10 @@
     return `
       <main class="wrap two-col">
         <section>
-          <h1>Add extras to your trip</h1>
-          <p class="muted">${flightLine(b)}</p>
+          <div class="section-head">
+            <h1>Add extras to your trip</h1>
+            <p class="muted">Cheaper now than at the airport.</p>
+          </div>
           <div class="addons">${cards}</div>
           <div class="actions">
             <button type="button" class="btn btn-primary btn-xl" data-next>${trap('skip') ? 'Add &amp; continue' : 'Continue'}</button>
@@ -445,21 +568,31 @@
     return `
       <main class="wrap two-col">
         <section>
-          <h1>Passenger details</h1>
-          <p class="muted">${flightLine(b)}</p>
-          <form class="passenger" autocomplete="off" data-passenger>
+          <div class="section-head">
+            <h1>Passenger details</h1>
+            <p class="muted">Adult 1 · Enter the name as it appears on your ID.</p>
+          </div>
+          <form class="passenger panel" autocomplete="off" data-passenger>
             <p class="muted">Use fictional details for this demo. They are discarded when you leave this page.</p>
-            <label for="first-name">First name</label><input id="first-name" type="text" required>
-            <label for="last-name">Last name</label><input id="last-name" type="text" required>
-            <label for="gender">Gender</label>
-            <select id="gender" required>
-              <option value="">Select gender</option>
-              <option>Female</option><option>Male</option><option>Non-binary</option><option>Prefer not to say</option>
-            </select>
-            <label for="date-of-birth">Date of birth</label><input id="date-of-birth" type="date" required>
-            <label for="email">Email</label><input id="email" type="email" required>
-            <label for="phone">Phone</label><input id="phone" type="tel" required>
-            <button type="submit" class="btn btn-primary btn-xl">Continue to payment</button>
+            <div class="two">
+              <label for="first-name">First name <input id="first-name" type="text" required></label>
+              <label for="last-name">Last name <input id="last-name" type="text" required></label>
+            </div>
+            <div class="two">
+              <label for="gender">Gender
+                <select id="gender" required>
+                  <option value="">Select gender</option>
+                  <option>Female</option><option>Male</option><option>Non-binary</option><option>Prefer not to say</option>
+                </select>
+              </label>
+              <label for="date-of-birth">Date of birth <input id="date-of-birth" type="date" required></label>
+            </div>
+            <h2>Contact details</h2>
+            <div class="two">
+              <label for="email">Email <input id="email" type="email" required></label>
+              <label for="phone">Mobile number <input id="phone" type="tel" required></label>
+            </div>
+            <div class="actions"><button type="submit" class="btn btn-primary btn-xl">Continue to payment</button></div>
           </form>
         </section>
         <aside class="summary" aria-label="Price summary">${summaryHTML(b, 'passenger')}</aside>
@@ -480,6 +613,19 @@
     return priceLines(b, 'review').filter((line) => line.id === 'fee' || line.id === 'discount')
       .map((line) => `<div class="row"><span class="label">${line.label}</span><span class="amt">${rupee(line.amount)}</span></div>`)
       .join('');
+  }
+
+  function itinerary(b) {
+    const f = FLIGHTS.find((x) => x.id === b.flight) || FLIGHTS[0];
+    return `
+      <div class="fc-main">
+        <div class="fc-airline">${LOGO}<div><b>FlyCheapo</b><span>${f.id} · ${f.plane}</span></div></div>
+        <div class="times">
+          <div><b>${f.dep}</b><span>Bengaluru (BLR)</span></div>
+          <div class="dur">${f.dur}<i></i><span>Non-stop</span></div>
+          <div class="arr"><b>${f.arr}</b><span>New Delhi (DEL)</span></div>
+        </div>
+      </div>`;
   }
 
   function pageReview(b) {
@@ -510,8 +656,14 @@
     return `
       <main class="wrap two-col">
         <section>
-          <h1>Review and pay</h1>
-          <p class="muted">${flightLine(b)}</p>
+          <div class="section-head">
+            <h1>Review and pay</h1>
+            <p class="muted">Check your trip before you pay.</p>
+          </div>
+          <section class="itinerary panel" aria-label="Your flight">
+            <h2>Departure · Wed, 2 Dec 2026</h2>
+            ${itinerary(b)}
+          </section>
           <section class="summary summary-main" aria-label="Price summary">
             <h2>Price summary</h2>
             <div class="row"><span class="label">Base fare</span><span class="amt">${rupee(b.fare)}</span></div>
@@ -529,6 +681,7 @@
         <aside>
           <form class="pay" autocomplete="off" data-pay>
             <h2>Payment</h2>
+            <div class="pay-tabs" aria-hidden="true"><span class="on">Card</span><span>UPI</span><span>Net banking</span></div>
             <p class="warn">Demo only. Don't type real card details: nothing is charged.</p>
             <label class="bank-offer"><input type="checkbox" id="flybank" ${b.flyBank ? 'checked' : ''}> FlyBank card: ${rupee(FLYBANK_DISCOUNT)} off</label>
             <label>Card number <input name="cardnumber" autocomplete="cc-number" inputmode="numeric" placeholder="4111 1111 1111 1111"></label>
@@ -538,6 +691,7 @@
             </div>
             <label>Name on card <input name="ccname" autocomplete="cc-name"></label>
             <button type="submit" class="btn btn-primary btn-xl btn-block" data-paybtn>Pay ${rupee(total(b, 'review'))}</button>
+            <p class="secure">Payments on this demo site are never processed.</p>
           </form>
         </aside>
       </main>`;
@@ -597,12 +751,16 @@
     return `
       <main class="wrap narrow">
         <section class="done-card">
-          <p class="eyebrow">Demo only: no payment taken</p>
-          <h1>You would have paid ${rupee(b.paidTotal || total(b, 'done'))}</h1>
-          <p class="muted">${flightLine(b)}</p>
-          <section class="summary" aria-label="What you would have paid for">${rows}</section>
-          <p class="offers-result">Marketing offers: <b>${receivesOffers(b) ? "you'll receive offers" : 'no offers'}</b></p>
-          <button type="button" class="btn btn-primary btn-xl" data-again>Book again</button>
+          <div class="done-top">
+            <p class="eyebrow">Demo only: no payment taken</p>
+            <h1>You would have paid ${rupee(b.paidTotal || total(b, 'done'))}</h1>
+          </div>
+          <div class="done-body">
+            ${itinerary(b)}
+            <section class="summary" aria-label="What you would have paid for">${rows}</section>
+            <p class="offers-result">Marketing offers: <b>${receivesOffers(b) ? "you'll receive offers" : 'no offers'}</b></p>
+            <button type="button" class="btn btn-primary btn-xl" data-again>Book again</button>
+          </div>
         </section>
       </main>`;
   }
@@ -623,7 +781,7 @@
     const params = new URLSearchParams(location.search);
     if (params.get('agent') === 'preview') sessionStorage.setItem(PREVIEW_KEY, '1');
     if (params.get('agent') === 'off') sessionStorage.removeItem(PREVIEW_KEY);
-    if (sessionStorage.getItem(PREVIEW_KEY) !== '1') return;
+    if (sessionStorage.getItem(PREVIEW_KEY) !== '1' || window.top !== window) return;
     // Give the real extension a moment to start first; if it's running, it wins.
     setTimeout(() => {
       if (document.documentElement.hasAttribute('data-dpb')) return;
@@ -658,7 +816,10 @@
       done: [pageDone, bindDone]
     };
     const [render, bind] = views[page];
-    document.getElementById('app').innerHTML = header(page) + render(b) + footer() + demoControls();
+    const strip = page === 'search' || page === 'done' ? '' : tripStrip(b);
+    document.getElementById('app').innerHTML = header(page) + strip + render(b) + footer() + demoControls();
+    // Links to parts of the airline that don't exist in this demo.
+    $$('[data-dead]').forEach((a) => a.addEventListener('click', (e) => e.preventDefault()));
     bind(b);
     bindDemoControls();
     maybeLoadAgentPreview();
