@@ -1,0 +1,7 @@
+{
+  "name": "shift-board",
+  "description": "A volunteer shift dashboard.",
+  "dependencies": {"react": "^19.0.0"},
+  "devDependencies": {"vite": "^6.0.0"},
+  "scripts": {"dev": "vite", "build": "vite build", "test": "vitest run"}
+}
