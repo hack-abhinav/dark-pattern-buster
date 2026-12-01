@@ -2,7 +2,7 @@ name: Refresh generated README
 
 on:
   push:
-    branches: [main, sanvi/readme-action]
+    branches: [main]
     paths:
       - '**/*.py'
       - '**/*.js'
