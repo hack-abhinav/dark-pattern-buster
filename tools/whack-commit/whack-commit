@@ -1,0 +1,16 @@
+#!/usr/bin/env sh
+set -eu
+
+tool_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+version_check='import sys; sys.exit(sys.version_info < (3, 10))'
+for interpreter in python3 python; do
+    if command -v "$interpreter" >/dev/null 2>&1 \
+        && "$interpreter" -c "$version_check" >/dev/null 2>&1; then
+        exec "$interpreter" -B "$tool_dir/hooks.py" "$@"
+    fi
+done
+if command -v py >/dev/null 2>&1 && py -3 -c "$version_check" >/dev/null 2>&1; then
+    exec py -3 -B "$tool_dir/hooks.py" "$@"
+fi
+printf '%s\n' 'wHACKiest: Python 3.10 or newer is required.' >&2
+exit 1

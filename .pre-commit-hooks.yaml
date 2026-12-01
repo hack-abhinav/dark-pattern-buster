@@ -1,0 +1,15 @@
+- id: whack-prepare-commit-msg
+  name: Suggest a wHACKiest commit message
+  entry: tools/whack-commit/whack-commit _prepare
+  language: script
+  stages: [prepare-commit-msg]
+  always_run: true
+  minimum_pre_commit_version: "3.2.0"
+
+- id: whack-commit-msg
+  name: Validate the wHACKiest commit message
+  entry: tools/whack-commit/whack-commit _validate
+  language: script
+  stages: [commit-msg]
+  always_run: true
+  minimum_pre_commit_version: "3.2.0"
