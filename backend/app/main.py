@@ -19,7 +19,7 @@ from typing import List, Literal, Optional
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import analysis, store, voice
 
@@ -40,6 +40,29 @@ async def allow_private_network(request: Request, call_next):
 SITE_RE = re.compile(r"^[a-z0-9.-]+(:\d+)?$", re.I)
 SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 FILE_RE = re.compile(r"^[0-9a-f]{32}\.png$")
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+PHONE_RE = re.compile(r"(?<!\d)(?:\+?\d[\d\s().-]{6,18}\d)(?!\d)")
+PII_NAME_RE = re.compile(
+    r"\b(?:mr|mrs|ms|miss|dr|prof|shri|smt)\.?\s+[A-Za-z]{2,}"
+    r"|\b(?:full\s*name|first\s*name|last\s*name|surname|passenger\s*name|travell?er\s*name|"
+    r"customer\s*name|card\s*holder|cardholder|e-?mail|phone\s*(?:no|number)?|"
+    r"mobile\s*(?:no|number)?|contact\s*(?:no|number)?)\b"
+    r"|\b(?:name|passenger|travell?er|customer|guest|email|phone|mobile)\s*[:=]",
+    re.I,
+)
+
+
+def _looks_like_pii(text: str) -> bool:
+    if EMAIL_RE.search(text) or PII_NAME_RE.search(text):
+        return True
+    for match in PHONE_RE.finditer(text):
+        prefix = text[max(0, match.start() - 4):match.start()]
+        if re.search(r"(?:₹|Rs\.?|INR)\s*$", prefix, re.I):
+            continue
+        digits = re.sub(r"\D", "", match.group(0))
+        if 8 <= len(digits) <= 15:
+            return True
+    return False
 
 
 class AnalyseRequest(BaseModel):
@@ -94,6 +117,23 @@ class LedgerSummary(BaseModel):
     late_fees: List[Fee] = Field(default_factory=list, max_length=20)
 
 
+class LookaheadLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=120)
+    amount: float = Field(ge=0)
+    preselected: bool = False
+
+
+class LookaheadResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    site: str = Field(max_length=120)
+    advertised: float = Field(ge=0)
+    total: float = Field(ge=0)
+    lines: List[LookaheadLine] = Field(default_factory=list, max_length=30)
+
+
 class EvidenceRequest(BaseModel):
     session: str = Field(max_length=64)
     image_base64: str = Field(max_length=3_000_000)
@@ -134,6 +174,20 @@ def ledger_summary(summary: LedgerSummary):
     data = summary.model_dump()
     data["site"] = data["site"].lower()
     return store.apply_summary(data)
+
+
+@app.post("/lookahead-result")
+def lookahead_result(result: LookaheadResult):
+    if not SITE_RE.match(result.site):
+        raise HTTPException(400, "site must be a domain name")
+    if _looks_like_pii(result.site):
+        raise HTTPException(400, "site must not contain personal details")
+    for line in result.lines:
+        if _looks_like_pii(line.label):
+            raise HTTPException(400, "line label must not contain personal details (name, email, or phone)")
+    data = result.model_dump()
+    data["site"] = data["site"].lower()
+    return store.apply_lookahead(data)
 
 
 @app.post("/evidence")
