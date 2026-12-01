@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Traveller Profile | Dark Pattern Buster</title>
+  <link rel="icon" href="icons/icon48.png">
+  <style>
+    :root {
+      color-scheme: light;
+      --navy: #14213d;
+      --muted: #505b70;
+      --line: #dce1ea;
+      --green: #166534;
+      --error: #9f1239;
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: var(--navy);
+      background: #f3f5f9;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body, h1, h2, h3, p { margin: 0; }
+    .shell { width: min(calc(100% - 2rem), 53rem); margin-inline: auto; }
+    .header { background: var(--navy); color: #fff; border-bottom: 3px solid #f26b1d; }
+    .brand { display: flex; align-items: center; gap: .75rem; min-height: 4.25rem; font-weight: 750; }
+    .brand img { width: 2rem; height: 2rem; }
+    main { padding-block: clamp(1.5rem, 5vw, 3rem); }
+    h1 { font-size: clamp(1.85rem, 5vw, 2.55rem); line-height: 1.15; }
+    h2 { font-size: 1.2rem; }
+    h3 { font-size: 1.25rem; }
+    .intro p, .hint { color: var(--muted); }
+    .intro p { margin-top: .6rem; }
+    fieldset { min-width: 0; margin: 0; }
+    .editor { display: grid; gap: 1.25rem; padding: 0; border: 0; }
+    .section-heading, .section-actions, .actions {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem;
+    }
+    .section-heading { margin-bottom: .65rem; }
+    .section-actions { margin-top: .75rem; }
+    .travellers { display: grid; gap: .7rem; }
+    .card, .consent { background: #fff; border: 1px solid var(--line); border-radius: .9rem; padding: clamp(.85rem, 3vw, 1.35rem); }
+    .traveller legend { padding-inline: .4rem; font-weight: 750; }
+    .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1rem; }
+    .fields > div { display: grid; align-content: start; gap: .3rem; min-width: 0; }
+    label { font-weight: 650; }
+    input, select, button { font: inherit; }
+    input:not([type="checkbox"]), select {
+      width: 100%; min-width: 0; min-height: 2.75rem; padding: .5rem .65rem;
+      border: 1px solid #808b9e; border-radius: .5rem; color: inherit; background: #fff;
+    }
+    button { min-height: 2.75rem; padding: .45rem .85rem; border-radius: .5rem; border: 1px solid transparent; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .62; cursor: default; }
+    .primary { background: var(--green); color: #fff; }
+    .primary:hover:not(:disabled) { background: #14532d; }
+    .secondary { background: #fff; color: var(--navy); border-color: #808b9e; }
+    .secondary:hover:not(:disabled) { background: #e9edf5; }
+    .danger { color: var(--error); background: #fff; border-color: #c892a2; }
+    .danger:hover:not(:disabled) { background: #fff0f3; }
+    .remove { margin-top: .75rem; }
+    :focus-visible { outline: 3px solid #285baa; outline-offset: 3px; }
+    [aria-invalid="true"] { border-color: var(--error) !important; }
+    .consent { background: #fff8ef; border-color: #e9c9a1; }
+    .consent p { margin-top: .45rem; }
+    .choice { display: flex; gap: .65rem; align-items: flex-start; margin-top: .75rem; }
+    .choice input { width: 1.2rem; height: 1.2rem; margin: .16rem 0 0; flex: none; accent-color: var(--green); }
+    .hint, .error { font-size: .875rem; }
+    .error, .status[data-tone="error"] { color: var(--error); }
+    .status { min-height: 1.5rem; margin-block: .55rem; font-weight: 650; }
+    .status[data-tone="success"] { color: var(--green); }
+    dialog { width: min(calc(100% - 2rem), 27rem); padding: 1.25rem; border: 1px solid var(--line); border-radius: .9rem; color: var(--navy); }
+    dialog::backdrop { background: rgb(20 33 61 / .56); }
+    dialog p { margin-block: .5rem 1rem; }
+    dialog .actions { justify-content: flex-end; }
+    @media (max-width: 34rem) { .fields { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+  <script src="profile.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <div class="shell brand"><img src="icons/icon48.png" alt=""><span>Dark Pattern Buster</span></div>
+  </header>
+  <main class="shell">
+    <div class="intro">
+      <h1 data-text="title">Traveller Profile</h1>
+      <p data-text="intro">Save details for up to four travellers. All fields are required.</p>
+    </div>
+    <p id="form-status" class="status" role="status" aria-atomic="true"></p>
+    <form id="profile-form" autocomplete="off" novalidate>
+      <fieldset id="editor" class="editor" disabled>
+        <section aria-labelledby="traveller-heading">
+          <div class="section-heading">
+            <h2 id="traveller-heading" data-text="travellers">Travellers</h2>
+            <p id="traveller-count" class="hint" role="status" aria-atomic="true"></p>
+          </div>
+          <div id="travellers" class="travellers"></div>
+          <div class="section-actions">
+            <button id="add-traveller" class="secondary" type="button" data-text="addTraveller" aria-describedby="traveller-count">Add Traveller</button>
+            <p id="traveller-limit" class="hint" data-text="travellerLimit" hidden>You can save up to four travellers.</p>
+          </div>
+        </section>
+        <section class="card" aria-labelledby="contact-heading">
+          <div class="section-heading"><h2 id="contact-heading" data-text="contact">Shared contact details</h2></div>
+          <div class="fields">
+            <div>
+              <label for="email" data-text="email">Email</label>
+              <input id="email" type="email" required aria-describedby="email-error" spellcheck="false">
+              <p id="email-error" class="error" hidden></p>
+            </div>
+            <div>
+              <label for="phone" data-text="phone">Phone number</label>
+              <input id="phone" type="tel" required aria-describedby="phone-error">
+              <p id="phone-error" class="error" hidden></p>
+            </div>
+          </div>
+        </section>
+        <section class="consent" aria-labelledby="consent-heading">
+          <h2 id="consent-heading" data-text="consentHeading">Consent</h2>
+          <p id="consent-statement" data-text="consentStatement">Dark Pattern Buster will fill these details into the airline's passenger form only when Dark Pattern Buster checks the real price for you. It never fills payment details and never pays. Your details stay in this browser.</p>
+          <label class="choice" for="consent">
+            <input id="consent" type="checkbox" required aria-describedby="consent-statement consent-error">
+            <span data-text="consentChoice">I agree to save and use my details as described above.</span>
+          </label>
+          <p id="consent-error" class="error" hidden></p>
+        </section>
+        <div class="actions">
+          <button class="primary" type="submit" data-text="save">Save Profile</button>
+          <button id="delete-profile" class="danger" type="button" data-text="deleteDetails" disabled>Delete My Details</button>
+        </div>
+      </fieldset>
+    </form>
+  </main>
+
+  <template id="traveller-template">
+    <fieldset class="card traveller">
+      <legend></legend>
+      <div class="fields">
+        <div>
+          <label data-label="firstName" data-text="firstName">First name</label>
+          <input data-field="firstName" type="text" required>
+          <p data-error="firstName" class="error" hidden></p>
+        </div>
+        <div>
+          <label data-label="lastName" data-text="lastName">Last name</label>
+          <input data-field="lastName" type="text" required>
+          <p data-error="lastName" class="error" hidden></p>
+        </div>
+        <div>
+          <label data-label="gender" data-text="gender">Gender</label>
+          <select data-field="gender" required>
+            <option value="" data-text="chooseGender">Select gender</option>
+            <option value="female" data-text="female">Female</option>
+            <option value="male" data-text="male">Male</option>
+            <option value="other" data-text="other">Other</option>
+            <option value="prefer-not-to-say" data-text="preferNotToSay">Prefer not to say</option>
+          </select>
+          <p data-error="gender" class="error" hidden></p>
+        </div>
+        <div>
+          <label data-label="dob" data-text="dob">Date of birth</label>
+          <input data-field="dob" type="date" required>
+          <p data-error="dob" class="error" hidden></p>
+        </div>
+      </div>
+      <button class="secondary remove" type="button" data-text="removeTraveller">Remove Traveller</button>
+    </fieldset>
+  </template>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-heading" aria-describedby="delete-description">
+    <h3 id="delete-heading" data-text="deleteDetails">Delete My Details</h3>
+    <p id="delete-description" data-text="deleteConfirmation">Remove the saved traveller profile from this browser?</p>
+    <form method="dialog" class="actions">
+      <button class="secondary" value="cancel" data-text="cancel" autofocus>Cancel</button>
+      <button class="danger" value="delete" data-text="deleteDetails">Delete My Details</button>
+    </form>
+  </dialog>
+</body>
+</html>
