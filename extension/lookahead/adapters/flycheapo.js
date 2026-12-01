@@ -109,6 +109,7 @@
 
   const adapter = {
     name: 'FlyCheapo',
+    usesProfile: false, // fills fictional details, never the saved profile
     matches: (url) => /\/demo-site\//.test(new URL(url).pathname),
     listFlights,
     run

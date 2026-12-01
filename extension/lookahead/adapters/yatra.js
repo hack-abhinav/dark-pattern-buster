@@ -488,6 +488,7 @@
 
   const adapter = {
     name: 'Yatra',
+    usesProfile: true, // fills the passenger form from the saved Traveller Profile
     matches: (url) => /^https:\/\/(flight|secure)\.yatra\.com\//.test(url),
     listFlights: () => (location.host === 'flight.yatra.com' ? listFlights() : []),
     run: (ctx) => (location.host === 'flight.yatra.com' ? runResults(ctx) : runCheckout(ctx))

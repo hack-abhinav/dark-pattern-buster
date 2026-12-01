@@ -384,8 +384,10 @@
     if (!flights.length) return;
 
     onUpdateFn = onUpdate;
+    watchProfile();
     const searchUrl = location.href;
-    Object.assign(LA.state, { status: 'checking', site: location.host, searchUrl, flights: flights.map(publicFlight), results: {}, usesProfile: false });
+    Object.assign(LA.state, { status: 'checking', site: location.host, searchUrl, flights: flights.map(publicFlight), results: {},
+      needsProfile: !!adapter.usesProfile, usesProfile: false });
 
     const cached = await P.get('session', cacheKey(searchUrl));
     if (cached && Date.now() - cached.at < CACHE_MINUTES * 60000 &&
@@ -398,6 +400,26 @@
     LA.state.usesProfile = await LA.hasProfile();
     LA.state.status = 'ready';
     onUpdate();
+  };
+
+  // Saving or clearing the Traveller Profile (in another tab) updates what the panel promises.
+  let watchingProfile = false;
+  function watchProfile() {
+    if (watchingProfile) return;
+    watchingProfile = true;
+    chrome.storage.onChanged.addListener(async (changes, area) => {
+      if (area !== 'local' || !changes[PROFILE_KEY] || LA.state.status === 'idle') return;
+      LA.state.usesProfile = await LA.hasProfile();
+      onUpdateFn();
+    });
+  }
+
+  // "Try again" after a look-ahead stopped (for example, to use a profile saved since).
+  LA.retry = function () {
+    if (LA.state.status !== 'done' && LA.state.status !== 'failed') return;
+    LA.state.results = {};
+    LA.state.status = 'ready';
+    onUpdateFn();
   };
 
   // The user tapped "Find real price".

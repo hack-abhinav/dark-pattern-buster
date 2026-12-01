@@ -58,6 +58,9 @@ async function handle(msg, sender) {
     }
     case 'backend':
       return callBackend(msg);
+    case 'open:profile':
+      await chrome.tabs.create({ url: chrome.runtime.getURL('profile.html') });
+      return { ok: true };
     case 'lookahead:start':
       return startLookahead(msg, sender);
     case 'lookahead:job': {

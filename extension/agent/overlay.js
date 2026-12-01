@@ -233,14 +233,27 @@
     const fc = DPB.state.forecast;
     if (!snap.summary && snap.step === 'Search') {
       const results = la ? Object.values(la.results || {}) : [];
+      const profileBtn = '<button class="link" data-profile>Add traveller details</button>';
+      // Say why the look-ahead handed a tab back: a missing profile, a gender choice, or a check / sign-in page.
       const asked = results.find((r) => r.status === 'needs_user');
-      const askedNote = asked ? '<p class="warn">The site asked for you (a check or login) in the tab I opened, so I stopped there.</p>' : '';
+      const noProfile = !!asked && /traveller profile/i.test(asked.reason || '');
+      const askedNote = asked
+        ? `<p class="warn">I stopped in the tab I opened and left it for you: ${esc(asked.reason || 'the site asked for a check or sign-in.')}</p>
+           ${noProfile ? `<p>Save your details once and I'll fill the passenger form next time.</p><div class="fixrow">${profileBtn}</div>` : ''}`
+        : '';
+      const retryBtn = la && !DPB.state.readOnly ? '<button class="link" data-lookahead-retry>Try again</button>' : '';
       if (la && la.status === 'ready' && !DPB.state.readOnly) {
         const n = la.flights.length;
+        const profileNote = !la.needsProfile ? ''
+          : la.usesProfile ? '<p>I\'ll fill in your saved traveller details on the passenger form.</p>'
+            : `<p>No saved traveller details, so I'll stop at the passenger form and leave that tab for you.</p>`;
         return `<div class="hero"><div class="pline"><span>What will ${n === 1 ? 'this flight' : `the top ${n}`} really cost?</span></div>
           <p>I can take ${n === 1 ? 'it' : 'each one'} up to the payment page in a background tab and read the final price. I never pay.</p>
-          ${la.usesProfile ? '<p>I\'ll fill in your saved traveller details on the passenger form.</p>' : '<p>No saved traveller details, so the site may stop at the passenger form and ask you.</p>'}
-          <div class="fixrow"><button class="primary" data-lookahead>Find real price</button></div></div>`;
+          ${profileNote}
+          <div class="fixrow"><button class="primary" data-lookahead>Find real price</button>${la.needsProfile && !la.usesProfile ? profileBtn : ''}</div></div>`;
+      }
+      if (la && la.status === 'failed') {
+        return `<div class="hero"><p class="warn">I couldn't start the real-price check. Reload the extension in chrome://extensions, then reload this page.</p><div class="fixrow">${retryBtn}</div></div>`;
       }
       if (la && la.status === 'running') {
         return `<div class="hero"><div class="pline"><span>Checking real prices… ${results.length} of ${la.flights.length}</span></div>
@@ -266,7 +279,9 @@
           </div>`;
       }
       if (la && la.status === 'done' && results.length) {
-        return `<div class="hero"><p>I couldn't reach the payment page for these results, so their real prices are unknown.</p>${askedNote}</div>`;
+        const why = asked ? '' : (results.find((r) => r.reason) || {}).reason;
+        return `<div class="hero"><p>I couldn't reach the payment page for these results, so their real prices are unknown.</p>
+          ${why ? `<p class="warn">${esc(why)}</p>` : ''}${askedNote}<div class="fixrow">${retryBtn}</div></div>`;
       }
       return '';
     }
@@ -639,10 +654,12 @@
 
   async function onPanelClick(e) {
     if (e.target.closest('.switch')) return;
-    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead]');
+    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead],[data-lookahead-retry],[data-profile]');
     if (!t) return;
     if (t.hasAttribute('data-collapse')) return toggle(true);
     if (t.hasAttribute('data-lookahead')) return DPB.lookahead && DPB.lookahead.start();
+    if (t.hasAttribute('data-lookahead-retry')) return DPB.lookahead && DPB.lookahead.retry();
+    if (t.hasAttribute('data-profile')) return DPB.platform.send({ type: 'open:profile' });
     if (t.hasAttribute('data-fix')) {
       ui.busy = true;
       O.render();
