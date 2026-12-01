@@ -218,6 +218,98 @@ Details: [docs/07-business-and-impact.md](docs/07-business-and-impact.md)
 | [docs/07-business-and-impact.md](docs/07-business-and-impact.md) | Impact, feasibility, revenue, go-to-market and roadmap |
 | [docs/08-real-site-recon.md](docs/08-real-site-recon.md) | Yatra guest checkout from flight search to the payment gateway |
 
+<!-- whack:readme:start:sites -->
+## What it does and where it runs
+
+Catches checkout dark patterns, undoes them with your OK, and shows the honest price before you pay. ([`extension/manifest.json`](extension/manifest.json))
+
+Automatic content-script matches in [`extension/manifest.json`](extension/manifest.json):
+
+- `http://127.0.0.1/demo-site/*`
+- `http://localhost/demo-site/*`
+- `https://*.yatra.com/*`
+- `https://flight.yatra.com/*`
+- `https://hack-abhinav.github.io/dark-pattern-buster/demo-site/*`
+- `https://secure.yatra.com/*`
+
+Site-specific adapters are in [`extension/lookahead/adapters/flycheapo.js`](extension/lookahead/adapters/flycheapo.js), [`extension/lookahead/adapters/yatra.js`](extension/lookahead/adapters/yatra.js).
+<!-- whack:readme:end:sites -->
+
+<!-- whack:readme:start:permissions -->
+## Permissions and why
+
+Declared in [`extension/manifest.json`](extension/manifest.json):
+
+- `storage` — Persists extension data in the browser
+- `activeTab` — Temporary access to the current tab when the user invokes the extension
+- `scripting` — Injects packaged scripts into pages the extension may access
+
+Host access declared in [`extension/manifest.json`](extension/manifest.json): `http://127.0.0.1/*`, `http://localhost/*`, `https://*.execute-api.amazonaws.com/*`, `https://flight.yatra.com/*`, `https://secure.yatra.com/*`.
+<!-- whack:readme:end:permissions -->
+
+<!-- whack:readme:start:models -->
+## Models
+
+- `claude-opus-5-5` ([`backend/app/analysis.py`](backend/app/analysis.py))
+
+- `anthropic` ([`backend/requirements.txt`](backend/requirements.txt))
+<!-- whack:readme:end:models -->
+
+<!-- whack:readme:start:training-inference -->
+## Training and inference
+
+- `POST /analyse` ([`backend/app/main.py`](backend/app/main.py))
+<!-- whack:readme:end:training-inference -->
+
+<!-- whack:readme:start:security-compliance -->
+## Security and compliance
+
+- It acts only on elements the agent found and the user approved. ([`docs/03-architecture.md`](docs/03-architecture.md))
+- It uses the page's own controls: unticks the box, picks the ₹0 seat, clicks "Remove" or "Skip". It never rewrites prices on the page. ([`docs/03-architecture.md`](docs/03-architecture.md))
+- After each fix it re-reads the total. If the total didn't change as expected, it stops and tells the user. ([`docs/03-architecture.md`](docs/03-architecture.md))
+- Local first: rules run in the browser. Only short snippets of suspicious elements leave it. ([`docs/03-architecture.md`](docs/03-architecture.md))
+<!-- whack:readme:end:security-compliance -->
+
+<!-- whack:readme:start:data-handling -->
+## Data handling
+
+- Uses `sqlite3` for storage ([`backend/app/store.py`](backend/app/store.py))
+
+Browser-side storage is enabled in [`extension/manifest.json`](extension/manifest.json). Local writes are implemented in [`extension/popup.js`](extension/popup.js), [`extension/profile.js`](extension/profile.js).
+<!-- whack:readme:end:data-handling -->
+
+<!-- whack:readme:start:api -->
+## API endpoints
+
+- `GET /health` ([`backend/app/main.py`](backend/app/main.py))
+- `POST /analyse` ([`backend/app/main.py`](backend/app/main.py))
+- `GET /site-info` ([`backend/app/main.py`](backend/app/main.py))
+- `POST /speak` ([`backend/app/main.py`](backend/app/main.py))
+- `POST /ledger-summary` ([`backend/app/main.py`](backend/app/main.py))
+- `POST /lookahead-result` ([`backend/app/main.py`](backend/app/main.py))
+- `POST /evidence` ([`backend/app/main.py`](backend/app/main.py))
+- `GET /evidence/{session}/{name}` ([`backend/app/main.py`](backend/app/main.py))
+<!-- whack:readme:end:api -->
+
+<!-- whack:readme:start:configuration -->
+## Configuration
+
+- `DPB_AI` ([`backend/app/analysis.py`](backend/app/analysis.py))
+- `DPB_USE_BEDROCK` ([`backend/app/analysis.py`](backend/app/analysis.py))
+- `ANTHROPIC_API_KEY` ([`backend/app/analysis.py`](backend/app/analysis.py))
+- `ANTHROPIC_AUTH_TOKEN` ([`backend/app/analysis.py`](backend/app/analysis.py))
+- `AWS_REGION` ([`backend/app/analysis.py`](backend/app/analysis.py))
+- `AWS_DEFAULT_REGION` ([`backend/app/analysis.py`](backend/app/analysis.py))
+- `CLAUDE_MODEL` ([`backend/app/analysis.py`](backend/app/analysis.py))
+- `BEDROCK_MODEL_ID` ([`backend/app/analysis.py`](backend/app/analysis.py))
+<!-- whack:readme:end:configuration -->
+
+<!-- whack:readme:start:deployment -->
+## Deployment
+
+Serverless deployment configuration is in [`backend/template.yaml`](backend/template.yaml).
+<!-- whack:readme:end:deployment -->
+
 ## Team Dangling Pointers
 
 RV College of Engineering, Bengaluru
