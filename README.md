@@ -281,7 +281,7 @@ Host access declared in [`extension/manifest.json`](extension/manifest.json): `h
 - It acts only on elements the agent found and the user approved. ([`docs/03-architecture.md`](docs/03-architecture.md))
 - It uses the page's own controls: unticks the box, picks the ₹0 seat, clicks "Remove" or "Skip". It never rewrites prices on the page. ([`docs/03-architecture.md`](docs/03-architecture.md))
 - After each fix it re-reads the total. If the total didn't change as expected, it stops and tells the user. ([`docs/03-architecture.md`](docs/03-architecture.md))
-- Local first: rules run in the browser. Only short snippets of suspicious elements leave it. ([`docs/03-architecture.md`](docs/03-architecture.md))
+- Local first: rules run in the browser. Wording checks send a short control label, its type, and the checkout stage. ([`docs/03-architecture.md`](docs/03-architecture.md))
 <!-- whack:readme:end:security-compliance -->
 
 <!-- whack:readme:start:data-handling -->
