@@ -19,7 +19,7 @@
   let panel = null;
   const markers = new Map(); // finding id → marker elements
   let forecastTags = []; // [{ card, tag }] price tags on listing pages
-  const ui = { collapsed: false, complaint: false, busy: false, message: null };
+  const ui = { collapsed: false, complaint: false, busy: false, message: null, open: null, earlier: false };
   let onFix = null;
   let onUndo = null;
   let lastHtml = '';
@@ -43,79 +43,77 @@
     .proxy:hover { background: #f1f5ff; }
 
     .panel { position: fixed; top: 16px; right: 16px; bottom: 16px; width: 344px; z-index: 2147483647; display: flex; flex-direction: column;
-      background: #fff; color: #14213d; border-radius: 16px; box-shadow: 0 18px 50px rgba(20,33,61,.28); overflow: hidden;
+      background: #fff; color: #14213d; border-radius: 14px; box-shadow: 0 18px 50px rgba(20,33,61,.28); overflow: hidden;
       font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
     .panel[hidden] { display: none; }
-    header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: #14213d; color: #fff; }
-    .logo { width: 34px; height: 34px; border-radius: 10px; background: #f26b1d; display: grid; place-items: center; font-weight: 900; font-size: 13px; }
+    header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #14213d; color: #fff; }
+    .logo { width: 30px; height: 30px; border-radius: 8px; background: #16a34a; display: grid; place-items: center; font-weight: 900; font-size: 11px; }
     .title { flex: 1; min-width: 0; }
-    .title b { display: block; font-size: 15px; }
-    .title small { opacity: .75; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .score { text-align: center; line-height: 1.1; }
-    .score b { font-size: 18px; }
-    .score small { display: block; font-size: 10px; opacity: .75; }
-    .icon { background: rgba(255,255,255,.12); color: #fff; border: 0; width: 28px; height: 28px; border-radius: 8px; cursor: pointer; font-size: 16px; }
-    .body { flex: 1; overflow: auto; padding: 12px 14px 4px; }
-    .banner { background: #eef4ff; color: #1e3a8a; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin-bottom: 10px; }
-    .card { border: 1px solid #e3e6ec; border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; background: #fbfcfe; }
-    .card h3 { margin: 0 0 8px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .grid div small { display: block; color: #5b6475; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
-    .grid div b { font-size: 18px; font-variant-numeric: tabular-nums; }
-    .grid .bad b { color: #e11d48; }
-    .grid .good b { color: #16a34a; }
-    .note { margin: 8px 0 0; font-size: 12px; color: #5b6475; }
-    .note.ok { color: #15803d; font-weight: 600; }
-    .note.warn { color: #b45309; font-weight: 600; }
-    h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: #5b6475; margin: 12px 0 6px; }
-    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-    li { border: 1px solid #e3e6ec; border-left: 4px solid #e11d48; border-radius: 10px; padding: 8px 10px; display: flex; gap: 8px; cursor: pointer; }
+    .title b { display: block; font-size: 14px; }
+    .title small { opacity: .7; display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .score { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.14); white-space: nowrap; }
+    .score.low { background: #e11d48; }
+    .icon { background: rgba(255,255,255,.12); color: #fff; border: 0; width: 26px; height: 26px; border-radius: 7px; cursor: pointer; font-size: 15px; }
+    .body { flex: 1; overflow: auto; padding: 12px 12px 4px; }
+    .hero { border-radius: 12px; padding: 12px; margin-bottom: 14px; background: #f5f7fb; }
+    .hero.bad { background: #fff1f3; }
+    .hero.good { background: #ecfdf3; }
+    .pline { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .pline span { color: #5b6475; font-size: 13px; }
+    .pline b { font-size: 22px; font-variant-numeric: tabular-nums; }
+    .pline.small b { font-size: 14px; font-weight: 600; color: #5b6475; }
+    .hero.bad .pline.pay b { color: #e11d48; }
+    .pline.honest b { color: #15803d; }
+    .hero p { margin: 6px 0 0; font-size: 12.5px; color: #374151; }
+    .hero p.ok { color: #15803d; font-weight: 600; }
+    .hero p.warn, .hero .warn { color: #b45309; font-weight: 600; }
+    .fixrow { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+    button.primary { flex: 1; border: 0; border-radius: 10px; padding: 11px 12px; font: inherit; font-weight: 800; font-size: 15px; cursor: pointer; background: #16a34a; color: #fff; }
+    button.primary:disabled { background: #a7c4b2; cursor: not-allowed; }
+    button.link { background: none; border: 0; padding: 4px; color: #2563eb; font: inherit; font-size: 13px; cursor: pointer; }
+    button.link:disabled { color: #9ca3af; cursor: not-allowed; }
+    h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: #5b6475; margin: 0 0 6px; display: flex; justify-content: space-between; }
+    ul { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+    li { border: 1px solid #e3e6ec; border-left: 4px solid #e11d48; border-radius: 9px; padding: 7px 9px; }
     li.medium { border-left-color: #d97706; }
     li.fixed { border-left-color: #16a34a; background: #f3fbf6; }
     li.checking { border-left-color: #94a3b8; }
-    li .main { flex: 1; min-width: 0; }
-    .top { display: flex; gap: 6px; align-items: baseline; }
+    .top { display: flex; gap: 7px; align-items: center; cursor: pointer; }
     .num { flex: none; display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 9px; background: #e11d48; color: #fff; font-size: 11px; font-weight: 700; }
     li.medium .num { background: #d97706; }
     li.fixed .num { background: #16a34a; }
     li.checking .num { background: #94a3b8; }
-    .top b { flex: 1; font-size: 13.5px; }
-    .cost { font-weight: 800; color: #e11d48; white-space: nowrap; }
+    .top b { flex: 1; font-size: 13px; font-weight: 600; }
+    .cost { font-weight: 800; color: #e11d48; white-space: nowrap; font-size: 13px; }
     li.fixed .cost { color: #16a34a; text-decoration: line-through; }
-    li p { margin: 3px 0 5px; color: #374151; font-size: 12.5px; }
-    .tags { display: flex; flex-wrap: wrap; gap: 4px; }
-    .t { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #eef0f5; color: #374151; }
-    .t.ccpa { background: #14213d; color: #fff; }
-    .t.fixlabel { background: #e8f5ee; color: #166534; }
-    .switch { flex: none; display: flex; align-items: flex-start; padding-top: 2px; }
-    .switch input { width: 16px; height: 16px; accent-color: #16a34a; cursor: pointer; }
-    .empty { color: #5b6475; font-size: 13px; padding: 6px 0; }
-    .actions { display: flex; gap: 8px; margin: 12px 0 8px; }
-    button.primary, button.secondary, button.ghost { border: 0; border-radius: 10px; padding: 10px 12px; font: inherit; font-weight: 700; cursor: pointer; }
-    button.primary { flex: 1; background: #16a34a; color: #fff; font-size: 15px; }
-    button.primary:disabled { background: #a7c4b2; cursor: not-allowed; }
-    button.secondary { background: #eef0f5; color: #14213d; }
-    button.secondary:disabled { opacity: .5; cursor: not-allowed; }
-    .tools { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-    button.ghost { background: #fff; border: 1px solid #d6dae3; color: #14213d; padding: 7px 10px; font-size: 13px; }
+    .pill { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: #fef3c7; color: #92400e; white-space: nowrap; }
+    .more { margin: 6px 0 2px 25px; font-size: 12.5px; color: #374151; }
+    .more p { margin: 0 0 5px; }
+    .t { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 6px; background: #14213d; color: #fff; }
+    .switch { flex: none; display: flex; }
+    .switch input { width: 15px; height: 15px; accent-color: #16a34a; cursor: pointer; margin: 0; }
+    .empty { color: #5b6475; font-size: 13px; margin: 0 0 12px; }
+    .tools { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
+    button.ghost { border: 1px solid #d6dae3; background: #fff; color: #14213d; border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
     button.ghost[aria-pressed="true"] { background: #14213d; color: #fff; border-color: #14213d; }
-    .complaint textarea { width: 100%; height: 190px; font: 12px/1.45 ui-monospace, Menlo, monospace; border: 1px solid #d6dae3; border-radius: 8px; padding: 8px; resize: vertical; }
+    .seg { display: inline-flex; }
+    .seg button.ghost { border-radius: 0; }
+    .seg button.ghost:first-child { border-radius: 8px 0 0 8px; }
+    .seg button.ghost:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
+    .complaint textarea { width: 100%; height: 170px; font: 12px/1.45 ui-monospace, Menlo, monospace; border: 1px solid #d6dae3; border-radius: 8px; padding: 8px; resize: vertical; }
     .complaint .tools { margin-top: 6px; }
-    .complaint a { color: #2563eb; font-size: 13px; align-self: center; }
-    footer { padding: 8px 14px 10px; border-top: 1px solid #eef0f5; font-size: 11.5px; color: #5b6475; }
+    .complaint a { color: #2563eb; font-size: 13px; }
+    footer { padding: 7px 12px 9px; border-top: 1px solid #eef0f5; font-size: 11.5px; color: #5b6475; }
     footer b { color: #14213d; }
     .msg { font-size: 12px; color: #15803d; margin: 0 0 8px; }
     .bubble { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; border: 0; border-radius: 999px; padding: 10px 14px; cursor: pointer;
       background: #14213d; color: #fff; font: 700 14px/1 system-ui, sans-serif; box-shadow: 0 10px 30px rgba(20,33,61,.35); }
     .bubble span { background: #e11d48; border-radius: 999px; padding: 2px 7px; margin-left: 6px; }
     .bubble[hidden] { display: none; }
-    .ftag { position: fixed; padding: 5px 9px; border-radius: 8px; background: #14213d; color: #fff; font: 600 12px/1.35 system-ui, sans-serif;
+    .ftag { position: fixed; padding: 4px 9px; border-radius: 7px; background: #14213d; color: #fff; font: 600 12px/1.35 system-ui, sans-serif;
       white-space: nowrap; box-shadow: 0 4px 12px rgba(20,33,61,.3); }
-    .ftag b { color: #fca5a5; }
-    .ftag i { font-style: normal; color: #86efac; font-weight: 800; }
-    .forecast ul { gap: 4px; }
-    .forecast li { display: block; border: 0; border-left: 0; padding: 0; cursor: default; font-size: 12.5px; }
-    .forecast li b { color: #e11d48; }
+    .ftag b { color: #86efac; font-weight: 800; }
+    .ftag small { color: #cbd5e1; font-size: 11px; }
   `;
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -205,28 +203,97 @@
   function findingHTML(f, n, live) {
     const pat = DPB.PATTERNS[f.pattern];
     const fixed = isFixed(f) || f.status === 'fixed';
-    const cls = [fixed ? 'fixed' : f.status === 'checking' ? 'checking' : f.confidence].join(' ');
-    const conf = f.status === 'checking' ? 'AI checking…'
-      : f.status === 'unchecked' ? "Couldn't check: AI offline"
-      : `${f.source === 'ai' ? 'AI (Claude)' : f.source === 'ai-fallback' ? 'AI fallback' : 'Rule'} · ${f.confidence === 'high' ? 'sure' : 'possible trick'}`;
+    const cls = fixed ? 'fixed' : f.status === 'checking' ? 'checking' : f.confidence;
     const cost = f.cost > 0 ? `<span class="cost">+${money(f.cost)}</span>` : '';
+    const pill = f.status === 'checking' ? '<span class="pill">checking…</span>'
+      : !fixed && f.confidence !== 'high' ? '<span class="pill">maybe</span>' : '';
     const sw = live && !DPB.state.readOnly && fixable(f)
       ? `<label class="switch" title="Include in Fix it"><input type="checkbox" data-toggle="${esc(f.id)}" ${enabled(f) ? 'checked' : ''}></label>`
       : '';
-    const fixLabel = fixed ? 'Fixed' : live && f.fix && f.status !== 'checking' ? `Fix: ${f.fix.label}` : '';
-    return `
-      <li class="${cls}" data-focus="${live ? esc(f.id) : ''}">
-        ${sw}
-        <div class="main">
-          <div class="top"><span class="num">${n}</span><b>${esc(f.title)}</b>${cost}</div>
+    const open = ui.open === f.id;
+    const fixText = fixed ? 'Fixed.' : live && f.fix && f.status !== 'checking' ? `Fix it will: ${f.fix.label.charAt(0).toLowerCase() + f.fix.label.slice(1)}.` : '';
+    const more = open ? `
+        <div class="more">
           <p>${esc(f.explain)}</p>
-          <div class="tags">
-            <span class="t ccpa">CCPA #${pat.no} ${esc(pat.name)}</span>
-            <span class="t">${esc(conf)}</span>
-            ${fixLabel ? `<span class="t fixlabel">${esc(fixLabel)}</span>` : ''}
-          </div>
-        </div>
+          ${fixText ? `<p><b>${esc(fixText)}</b></p>` : ''}
+          <span class="t">CCPA #${pat.no} ${esc(pat.name)}</span>
+        </div>` : '';
+    return `
+      <li class="${cls}">
+        <div class="top" data-open="${esc(f.id)}" data-live="${live ? 1 : ''}">
+          ${sw}<span class="num">${fixed ? '✓' : n}</span><b>${esc(f.title)}</b>${pill}${cost}
+        </div>${more}
       </li>`;
+  }
+
+  function heroHTML(p, lf, sel) {
+    const snap = DPB.state.snapshot || {};
+    // Listing page: the look-ahead walks each result to the payment page and reads the real price.
+    const la = DPB.lookahead && DPB.lookahead.state;
+    const fc = DPB.state.forecast;
+    if (!snap.summary && snap.step === 'Search') {
+      const results = la ? Object.values(la.results || {}) : [];
+      const asked = results.find((r) => r.status === 'needs_user');
+      const askedNote = asked ? '<p class="warn">The site asked for you (a check or login) in the tab I opened, so I stopped there.</p>' : '';
+      if (la && la.status === 'ready' && !DPB.state.readOnly) {
+        const n = la.flights.length;
+        return `<div class="hero"><div class="pline"><span>What will ${n === 1 ? 'this flight' : `the top ${n}`} really cost?</span></div>
+          <p>I can take ${n === 1 ? 'it' : 'each one'} up to the payment page in a background tab and read the final price. I never pay.</p>
+          ${la.usesProfile ? '<p>I\'ll fill in your saved traveller details on the passenger form.</p>' : '<p>No saved traveller details, so the site may stop at the passenger form and ask you.</p>'}
+          <div class="fixrow"><button class="primary" data-lookahead>Find real price</button></div></div>`;
+      }
+      if (la && la.status === 'running') {
+        return `<div class="hero"><div class="pline"><span>Checking real prices… ${results.length} of ${la.flights.length}</span></div>
+          <p>I'm taking each flight up to the payment page in a background tab. I never pay.</p>${askedNote}</div>`;
+      }
+      if (fc && fc.cards && fc.cards.length) {
+        const shownFees = (c) => {
+          const around = c.priceEl && DPB.snapshot.cardAround(c.priceEl);
+          return around ? around.fees.reduce((sum, f) => sum + f.amount, 0) : 0;
+        };
+        const hidden = fc.cards.some((c) => c.honest > c.advertised + shownFees(c));
+        const prof = fc.profile || { lateFees: [], sneaked: [] };
+        const feeText = prof.lateFees.map((f) => `${money(f.amount)} ${esc(f.label.toLowerCase())}`).join(' + ');
+        const extraText = prof.sneaked.map((f) => `${esc(f.label.replace(/\s*\(.*?\)/, ''))} ${money(f.amount)}`).join(', ');
+        return `
+          <div class="hero ${hidden ? 'bad' : 'good'}">
+            <div class="pline"><span>Real prices are on each result</span></div>
+            <p>I took ${fc.cards.length === 1 ? 'it' : `all ${fc.cards.length}`} up to the payment page (without paying).</p>
+            ${hidden && feeText ? `<p>Each adds <b>${feeText}</b> at payment. You can't remove it, so it's in the real price.</p>` : ''}
+            ${extraText ? `<p>Clicking straight through also adds: ${extraText}. You can remove those.</p>` : ''}
+            ${!hidden ? '<p>No hidden fees: every fee was already shown on this page.</p>' : ''}
+            ${askedNote}
+          </div>`;
+      }
+      if (la && la.status === 'done' && results.length) {
+        return `<div class="hero"><p>I couldn't reach the payment page for these results, so their real prices are unknown.</p>${askedNote}</div>`;
+      }
+      return '';
+    }
+    if (p.advertised == null && p.siteTotal == null) return '';
+    const fixedNow = lf && lf.ok && lf.expected > 0 && !p.pending;
+    const cls = fixedNow ? 'good' : p.inflated || p.pending > 0 ? 'bad' : '';
+    let note = '';
+    if (lf && lf.expected > 0) {
+      note = lf.ok ? `<p class="ok">✓ The site's own total is now ${money(lf.after)}.</p>`
+        : `<p class="warn">The site's total didn't drop as expected. Check the page before you pay.</p>`;
+    } else if (p.lateFees.length) {
+      note = `<p>Includes ${p.lateFees.map((f) => `${money(f.amount)} ${esc(f.label.toLowerCase())}`).join(' + ')} this site adds later.</p>`;
+    }
+    const save = p.pending > 0 ? p.pending : 0;
+    return `
+      <div class="hero ${cls}">
+        <div class="pline small"><span>Advertised</span><b>${money(p.advertised)}</b></div>
+        ${p.siteTotal != null ? `<div class="pline pay"><span>${fixedNow ? 'You pay now' : "You'll pay"}</span><b>${money(p.siteTotal)}</b></div>` : ''}
+        ${!fixedNow && p.honest != null && p.honest !== p.siteTotal ? `<div class="pline honest"><span>Honest price</span><b>${money(p.honest)}</b></div>` : ''}
+        ${fixedNow ? `<div class="pline honest"><span>You saved</span><b>${money(p.saved)}</b></div>` : ''}
+        ${note}
+        ${DPB.state.readOnly ? '' : `
+        <div class="fixrow">
+          <button class="primary" data-fix ${sel.length && !ui.busy ? '' : 'disabled'}>${ui.busy ? 'Fixing…' : save ? `Fix it · save ${money(save)}` : sel.length ? 'Fix it' : 'Nothing to fix'}</button>
+          <button class="link" data-undo ${DPB.fixer.canUndo() && !ui.busy ? '' : 'disabled'}>Undo</button>
+        </div>`}
+      </div>`;
   }
 
   O.render = function () {
@@ -241,66 +308,41 @@
     const sel = O.selectedFixes();
     const lf = DPB.state.lastFix;
     const scroll = panel.querySelector('.body') ? panel.querySelector('.body').scrollTop : 0;
+    const open = all.filter((f) => !isFixed(f) && f.status !== 'fixed').length;
 
-    root.querySelector('.bubble').innerHTML = `Dark Pattern Buster <span>${all.filter((f) => !isFixed(f) && f.status !== 'fixed').length}</span>`;
-
-    let note = '';
-    if (lf && lf.expected > 0) {
-      note = lf.ok
-        ? `<p class="note ok">✓ Confirmed: the site's own total went from ${money(lf.before)} to ${money(lf.after)}.</p>`
-        : `<p class="note warn">The site's total didn't drop as expected (expected −${money(lf.expected)}, got −${money(lf.saved)}). Check the page before you pay.</p>`;
-    } else if (p.lateFees.length) {
-      note = `<p class="note">Includes ${p.lateFees.map((f) => `${money(f.amount)} ${esc(f.label.toLowerCase())}`).join(', ')} this site usually adds at payment (learned from a previous checkout).</p>`;
-    }
-    const savingLabel = p.pending > 0 ? 'You save' : p.saved > 0 ? 'Saved' : 'You save';
-    const savingValue = p.pending > 0 ? p.pending + p.saved : p.saved;
-
-    const engine = DPB.ai.engine === 'claude-api' ? 'Claude' : DPB.ai.engine === 'bedrock' ? 'Claude on Amazon Bedrock' : DPB.ai.engine === 'local-fallback' ? 'backend (local fallback)' : DPB.ai.engine === 'offline' ? 'offline: rules only' : 'not needed yet';
+    root.querySelector('.bubble').innerHTML = `Dark Pattern Buster <span>${open}</span>`;
+    const engine = DPB.ai.engine === 'claude-api' || DPB.ai.engine === 'bedrock' ? 'Claude' : DPB.ai.engine === 'local-fallback' ? 'local fallback' : DPB.ai.engine === 'offline' ? 'offline' : null;
 
     const html = `
       <header>
         <div class="logo">DPB</div>
         <div class="title"><b>Dark Pattern Buster</b><small>${esc(s.site)} · ${esc(snap.step || '')}</small></div>
-        <div class="score" title="Fairness Score for this checkout: fewer and cheaper tricks score higher"><b>${fairness}</b><small>Fairness</small></div>
+        <div class="score ${fairness < 50 ? 'low' : ''}" title="Fairness Score: fewer and cheaper tricks score higher">${fairness}/100 fair</div>
         <button class="icon" data-collapse title="Minimise">–</button>
       </header>
       <div class="body">
-        ${DPB.state.readOnly ? '<div class="banner"><b>Read-only check.</b> Nothing on this page will be changed.</div>' : ''}
-        ${forecastHTML()}
-        ${!P.isExtension ? '<div class="banner"><b>Preview mode:</b> the agent is running inside this demo page. Install the Chrome extension to use it on any site.</div>' : ''}
+        ${DPB.state.readOnly ? '<p class="msg" style="color:#1e3a8a"><b>Read-only check:</b> nothing on this page will be changed.</p>' : ''}
         ${ui.message ? `<p class="msg">${esc(ui.message)}</p>` : ''}
-        <section class="card" aria-label="Honest Price">
-          <h3>Honest Price</h3>
-          <div class="grid">
-            <div><small>Advertised</small><b>${money(p.advertised)}</b></div>
-            <div class="${p.inflated ? 'bad' : ''}"><small>About to pay</small><b>${money(p.siteTotal)}</b></div>
-            <div><small>${lf && lf.ok && lf.expected > 0 && !p.pending ? 'Now' : 'After fix'}</small><b>${money(p.honest)}</b></div>
-            <div class="good"><small>${savingLabel}</small><b>${money(savingValue)}</b></div>
-          </div>
-          ${note}
-        </section>
+        ${heroHTML(p, lf, sel)}
 
-        <h3>On this page (${cur.length})</h3>
-        ${cur.length ? `<ul>${cur.map((f, i) => findingHTML(f, i + 1, true)).join('')}</ul>` : '<p class="empty">No tricks found on this step.</p>'}
+        <h3><span>Tricks on this page (${cur.length})</span></h3>
+        ${cur.length ? `<ul>${cur.map((f, i) => findingHTML(f, i + 1, true)).join('')}</ul>` : '<p class="empty">None found on this page.</p>'}
 
-        ${DPB.state.readOnly ? '' : `
-        <div class="actions">
-          <button class="primary" data-fix ${sel.length && !ui.busy ? '' : 'disabled'}>${ui.busy ? 'Fixing…' : `Fix it${sel.length ? ` (${sel.length})` : ''}`}</button>
-          <button class="secondary" data-undo ${DPB.fixer.canUndo() && !ui.busy ? '' : 'disabled'}>Undo</button>
-        </div>`}
+        ${old.length ? `
+          <h3><span>Earlier steps (${old.length})</span><button class="link" data-earlier style="padding:0;font-size:12px">${ui.earlier ? 'Hide' : 'Show'}</button></h3>
+          ${ui.earlier ? `<ul>${old.map((f, i) => findingHTML(f, cur.length + i + 1, false)).join('')}</ul>` : ''}` : ''}
 
         <div class="tools">
           <button class="ghost" data-speak>🔊 Read aloud</button>
-          <button class="ghost" data-lang="en" aria-pressed="${DPB.state.lang === 'en'}">EN</button>
-          <button class="ghost" data-lang="hi" aria-pressed="${DPB.state.lang === 'hi'}">हिंदी</button>
-          <button class="ghost" data-complaint aria-pressed="${ui.complaint}">Draft complaint</button>
+          <span class="seg">
+            <button class="ghost" data-lang="en" aria-pressed="${DPB.state.lang === 'en'}">EN</button>
+            <button class="ghost" data-lang="hi" aria-pressed="${DPB.state.lang === 'hi'}">हिंदी</button>
+          </span>
+          <button class="ghost" data-complaint aria-pressed="${ui.complaint}">Complaint</button>
         </div>
         ${ui.complaint ? complaintHTML() : ''}
-
-        ${old.length ? `<h3>Fixed or earlier in this checkout (${old.length})</h3><ul>${old.map((f, i) => findingHTML(f, cur.length + i + 1, false)).join('')}</ul>` : ''}
-        <div style="height:8px"></div>
       </div>
-      <footer><b>Dark Pattern Buster never pays for you.</b> Payment fields are never read. AI check: ${esc(engine)}.</footer>`;
+      <footer><b>Never pays for you.</b>${engine ? ` AI check: ${esc(engine)}.` : ''}${!P.isExtension ? ' Preview mode.' : ''}</footer>`;
 
     if (html !== lastHtml) {
       lastHtml = html;
@@ -316,35 +358,17 @@
   // Price forecast on listing pages: the real price at checkout, before you pick
   // ---------------------------------------------------------------------------
 
-  function forecastHTML() {
-    const fc = DPB.state.forecast;
-    const snap = DPB.state.snapshot || {};
-    if (!fc || snap.summary) return '';
-    const p = fc.profile;
-    if (!p || (!p.lateFees.length && !p.sneaked.length)) {
-      return snap.step === 'Search'
-        ? `<section class="card forecast"><h3>Real price at checkout</h3><p class="note">No checkout seen on this site yet. After one checkout (yours, or other users' once the shared backend is on), each result here shows what it really costs.</p></section>`
-        : '';
-    }
-    const items = p.lateFees.map((f) => `<li><b>+${money(f.amount)}</b> ${esc(f.label.toLowerCase())}: added at payment, can't be removed</li>`)
-      .concat(p.sneaked.map((f) => `<li><b>+${money(f.amount)}</b> ${esc(f.label)}: pre-selected for you, removable</li>`));
-    const first = fc.cards[0];
-    return `
-      <section class="card forecast" aria-label="Real price at checkout">
-        <h3>Real price at checkout</h3>
-        <p class="note" style="margin:0 0 6px">Learned from ${p.checkouts} earlier checkout${p.checkouts === 1 ? '' : 's'} (${esc(p.source)}), this site adds:</p>
-        <ul>${items.join('')}</ul>
-        ${first ? `<p class="note">Each result now shows its price at checkout and its honest price. For example ${money(first.advertised)} becomes <b>${money(first.checkout)}</b> at checkout; <b>${money(first.honest)}</b> once you remove the extras.</p>` : ''}
-      </section>`;
-  }
-
   function renderForecastTags() {
-    const cards = (DPB.state.forecast && DPB.state.forecast.cards) || [];
+    const snap = DPB.state.snapshot || {};
+    const fc = DPB.state.forecast;
+    const cards = fc && fc.cards && !snap.summary ? fc.cards : [];
     forecastTags.forEach((t) => t.tag.remove());
-    forecastTags = cards.filter((c) => c.priceEl && c.priceEl.isConnected).map((card) => {
+    forecastTags = cards.filter((c) => c.priceEl && c.priceEl.isConnected && c.el).map((card) => {
       const tag = document.createElement('div');
       tag.className = 'ftag';
-      tag.innerHTML = `At checkout <b>${money(card.checkout)}</b> · Honest <i>${money(card.honest)}</i>`;
+      const fee = card.honest - card.advertised;
+      tag.innerHTML = `Real price <b>${money(card.honest)}</b>${fee > 0 ? ` <small>incl. ${money(fee)} fee</small>` : ''}`;
+      tag.title = card.checkout > card.honest ? `${money(card.checkout)} if you click straight through without removing pre-selected extras` : '';
       layer.append(tag);
       return { card, tag };
     });
@@ -353,9 +377,11 @@
 
   function positionForecastTags() {
     for (const { card, tag } of forecastTags) {
-      const r = card.priceEl.getBoundingClientRect();
+      // Under the result's price, in the card's lower edge, so it never covers times or the button.
+      const p = card.priceEl.getBoundingClientRect();
+      const c = card.el.getBoundingClientRect();
       const w = tag.offsetWidth || 200;
-      Object.assign(tag.style, { left: Math.max(8, r.right - w) + 'px', top: r.top - 30 + 'px' });
+      Object.assign(tag.style, { left: Math.max(8, p.right - w) + 'px', top: c.bottom - 11 + 'px' });
     }
   }
 
@@ -612,9 +638,11 @@
   }
 
   async function onPanelClick(e) {
-    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-focus]');
+    if (e.target.closest('.switch')) return;
+    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead]');
     if (!t) return;
     if (t.hasAttribute('data-collapse')) return toggle(true);
+    if (t.hasAttribute('data-lookahead')) return DPB.lookahead && DPB.lookahead.start();
     if (t.hasAttribute('data-fix')) {
       ui.busy = true;
       O.render();
@@ -652,7 +680,16 @@
       return;
     }
     if (t.hasAttribute('data-evidence')) return saveEvidence();
-    if (t.hasAttribute('data-focus') && !e.target.closest('.switch')) focusFinding(t.getAttribute('data-focus'));
+    if (t.hasAttribute('data-earlier')) {
+      ui.earlier = !ui.earlier;
+      return O.render();
+    }
+    if (t.hasAttribute('data-open')) {
+      const id = t.getAttribute('data-open');
+      ui.open = ui.open === id ? null : id;
+      O.render();
+      if (t.getAttribute('data-live')) focusFinding(id);
+    }
   }
 
   function onPanelChange(e) {

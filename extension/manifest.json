@@ -23,14 +23,18 @@
   "host_permissions": [
     "http://localhost/*",
     "http://127.0.0.1/*",
-    "https://*.execute-api.amazonaws.com/*"
+    "https://*.execute-api.amazonaws.com/*",
+    "https://flight.yatra.com/*",
+    "https://secure.yatra.com/*"
   ],
   "content_scripts": [
     {
       "matches": [
         "http://localhost/demo-site/*",
         "http://127.0.0.1/demo-site/*",
-        "https://hack-abhinav.github.io/dark-pattern-buster/demo-site/*"
+        "https://hack-abhinav.github.io/dark-pattern-buster/demo-site/*",
+        "https://flight.yatra.com/*",
+        "https://secure.yatra.com/*"
       ],
       "js": [
         "agent/core.js",
@@ -38,6 +42,9 @@
         "agent/ledger.js",
         "agent/rules.js",
         "agent/ai.js",
+        "lookahead/core.js",
+        "lookahead/adapters/flycheapo.js",
+        "lookahead/adapters/yatra.js",
         "agent/fixer.js",
         "agent/overlay.js",
         "agent/main.js"
