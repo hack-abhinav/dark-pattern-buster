@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>MakeMyTrip look-ahead fixture</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; padding: 16px; }
+  .fareBlock__fareValue { font-size: 24px; font-weight: 700; }
+  .commonOverlay { position: fixed; inset: 0; background: #0006; display: grid; place-items: center; }
+  .commonOverlay > div { background: white; padding: 16px; }
+  .suggestion { position: fixed; right: 0; top: 80px; width: 220px; background: white; border: 1px solid #ccc; padding: 8px; }
+  .sel__control { display: inline-flex; gap: 4px; border: 1px solid #ccc; padding: 2px; }
+  .sel__control input { width: 40px; }
+  #results { position: relative; height: 3200px; }
+  .flightCard { position: absolute; left: 0; right: 0; }
+</style>
+<main></main>
+<script>
+  // Every document in tests/lookahead/makemytrip.mjs is served from this file by request interception.
+  // The page is picked by host and path, the variant by ?v= (carried from the search to checkout):
+  //   real      data-testid / data-test ids and class names as on the live site (December 2026)
+  //   labels    the payment page without its data-testid ids: only the visible labels
+  //   mismatch  checkout opens another flight than the one on the results card
+  const v = new URLSearchParams(location.search).get('v') || 'real';
+  const main = document.querySelector('main');
+  const rupee = (n) => '₹ ' + n.toLocaleString('en-IN');
+  const optIn = (label, tag) => '<' + (tag || 'button') + ' onclick="throw new Error(\'Unexpected optional purchase: ' + label + '\')">' + label + '</' + (tag || 'button') + '>';
+
+  // ---------------------------------------------------------------- results (virtualised list)
+  // Only cards near the screen exist, as on the live site: IX-1979 sits far down the page.
+  const CARDS = [
+    { top: 100, airline: 'IndiGo', no: '6E-5175', dep: '12:55', arr: '15:10', price: 7326 },
+    { top: 2400, airline: 'Air India Express', no: 'IX-1979 | IX-1262', dep: '07:45', arr: '16:30', price: 6557 }
+  ];
+  let expanded = -1;
+  function card(c, i) {
+    const fares = expanded !== i ? '' :
+      '<div class="ffWrapper">' +
+      '<div class="fare"><span>' + rupee(6557) + '</span>per adult <b>VALUE</b> <p>Flat 12% off using code MMTYESFEST</p>' +
+      '<div class="pdpFooterContainer"><label><input type="checkbox" onchange="throw new Error(\'Unexpected optional purchase: Price Drop Protection\')"><b>Add Price Drop Protection</b> at ₹ 299</label>' +
+      '<button type="button" onclick="book()">BOOK NOW</button></div></div>' +
+      '<div class="fare"><span>' + rupee(7921) + '</span>per adult <b>FLEX</b>' + optIn('BOOK NOW') + '</div></div>';
+    return '<div class="listingCardItem flightCard" style="top:' + c.top + 'px"><div class="flightCard__mainRow">' +
+      '<div class="flightCard__airlineHeading">' + c.airline + '</div><div class="flightCard__airlineSub">' + c.no + '</div>' +
+      '<span class="flightCard__time">' + c.dep + '</span> <span class="flightCard__airport">DEL</span> → ' +
+      '<span class="flightCard__time">' + c.arr + '</span> <span class="flightCard__airport">BOM</span>' +
+      '<div class="priceSection"><span class="fareBlock__fareValue">' + rupee(c.price) + '</span>' +
+      '<button type="button" class="flightCard__viewFares" onclick="expanded=' + i + ';results()">VIEW PRICES</button></div></div>' +
+      fares + '</div>';
+  }
+  function results() {
+    const near = (c) => c.top > scrollY - 400 && c.top < scrollY + innerHeight + 200;
+    main.innerHTML = '<h1>Flights from New Delhi to Mumbai</h1><div id="results">' +
+      CARDS.map((c, i) => (near(c) ? card(c, i) : '')).join('') + '</div>';
+  }
+  function book() {
+    window.open('/flight/reviewDetails/?itineraryId=abc123&cur=INR&v=' + v);
+  }
+
+  // ---------------------------------------------------------------- review page (one page, changes in place)
+  // Fields keep their value only on blur (focusout), like MakeMyTrip's own form.
+  const kept = {};
+  let stage = 'traveller';
+  let formOpen = false;
+  let seat = 0;
+  let overlay = '';
+
+  const summary = () => '<section class="fareSummary"><p data-test="component-title">Fare Summary</p>' +
+    '<div data-test="component-fare_row" class="fareRow"><span data-test="component-title" class="fareHeader">Base Fare</span><span data-test="component-total">' + rupee(4665) + '</span></div>' +
+    '<div data-test="component-fare_row" class="fareRow"><span data-test="component-title" class="fareHeader">Taxes and Surcharges</span><span data-test="component-total">' + rupee(1892) + '</span></div>' +
+    (seat ? '<div data-test="component-fare_row" class="fareRow"><span data-test="component-title" class="fareHeader">Seats</span><span data-test="component-total">' + rupee(seat) + '</span></div>' : '') +
+    '<div class="fareFooter"><p class="fareRow"><span data-test="component-tot_txt">Total Amount</span><span data-test="component-tot_fare">' + rupee(6557 + seat) + '</span></p></div></section>' +
+    '<aside><b>MMTSUPER</b> ₹ 275 off ' + optIn('Apply') + '</aside>';
+  const journey = () => '<div id="JOURNEY_SECTION"><h2>New Delhi → Mumbai</h2><p>Air India Express <span>' +
+    (v === 'mismatch' ? 'IX 9999' : 'IX 1979') + '</span></p><p>07:45 New Delhi</p><p>16:30 Mumbai</p></div>';
+  const field = (name, ph) => '<input type="text" class="tvlrInput" data-keep="' + name + '" placeholder="' + ph + '">';
+  const select = (name, shown) => '<div class="sel__control"><div class="sel__value">' + (kept[name] || shown) + '</div>' +
+    '<input id="react-select-' + name + '-input" data-select="' + name + '" type="text"></div>';
+
+  function traveller() {
+    const form = !formOpen ? '<p>You have not added any adults to the list</p><button type="button" class="addTravellerBtn" onclick="formOpen=true;review()">+ ADD NEW ADULT</button>' :
+      // As on the live site: names and gender are one row; Country Code, Nationality and Date of birth are
+      // rows below it. A traveller saved earlier keeps a hidden form of its own on the same page.
+      '<div class="travellerWrapper"><div class="savedTraveller" hidden><input type="text" placeholder="First &amp; Middle Name" value="Saved">' +
+      '<input type="text" placeholder="Last Name"><label><input type="radio" name="savedGender" value="MALE">MALE</label>' + select('saved', 'India') + '</div>' +
+      '<div class="adultItem"><div class="nameRow">' + field('first', 'First &amp; Middle Name') + field('last', 'Last Name') +
+      '<label for="g0"><input type="radio" id="g0" name="gender" value="MALE">MALE</label>' +
+      '<label for="g1"><input type="radio" id="g1" name="gender" value="FEMALE">FEMALE</label></div>' +
+      '<div class="contactRow">' + select('tcode', 'Country Code(Optional)') + '<input type="text" class="tvlrInput" placeholder="Mobile No(Optional)">' +
+      '<input type="text" class="tvlrInput" placeholder="Email(Optional)"></div>' +
+      '<div class="natRow">' + select('nationality', 'Nationality') + '</div>' +
+      '<div class="dobRow"><p>Date of birth</p>' + select('day', 'Date') + select('month', 'Month') + select('year', 'Year') + '</div>' +
+      '<input type="text" class="tvlrInput" placeholder="Frequent Flyer No"></div></div>';
+    return '<section><h2>Traveller Details</h2><p>ADULT (12 yrs+)</p>' + form +
+      '<h3>Booking details will be sent to</h3>' + select('code', 'India(91)') + field('mobile', 'Mobile No') + field('email', 'Email') + '</section>' +
+      '<section class="componentContainer"><h3>Trip Secure</h3><p>₹ 349 /Traveller</p><div class="tsRadios">' +
+      '<label class="radioboxContainer"><input type="radio" name="ts" onchange="throw new Error(\'Unexpected optional purchase: Trip Secure\')"><b>Yes,</b> Secure my trip.</label>' +
+      '<label class="radioboxContainer"><input type="radio" name="ts" id="tsNo"><b>No,</b> I will book without trip secure.</label></div></section>' +
+      '<div class="checkboxWithLblWpr"><span class="checkboxWpr"><input id="cb_gst_info" type="checkbox"></span>' +
+      '<p class="checkboxWithLblWpr__label">Confirm and save billing details to your profile</p></div>' +
+      '<p class="errors">' + (window.errors || '') + '</p><button type="button" onclick="continueTraveller()">CONTINUE</button>';
+  }
+  function continueTraveller() {
+    const g = document.querySelector('input[name=gender]:checked');
+    const missing = [];
+    if (!kept.first) missing.push('First & Middle Name is required.');
+    if (!kept.last) missing.push('Last Name is required.');
+    if (!/^\d{10}$/.test(kept.mobile || '')) missing.push('Mobile No is required.');
+    if (!/@/.test(kept.email || '')) missing.push('Email is required.');
+    if (!g) missing.push('Gender is required.');
+    if (kept.nationality !== 'India') missing.push('Nationality is required.');
+    if (kept.day !== '01' || kept.month !== 'Jan' || kept.year !== '1990') missing.push('Date of birth is required.');
+    if (!document.getElementById('tsNo').checked) missing.push('Please select an option for Trip Secure.');
+    if (!document.getElementById('cb_gst_info').checked) missing.push('Confirm billing details.');
+    window.errors = missing.join(' ');
+    if (missing.length) return review();
+    overlay = 'upsell';
+    review();
+  }
+
+  const STAGES = ['seats1', 'seats2', 'meals', 'baggage', 'addons'];
+  function next() {
+    stage = STAGES[STAGES.indexOf(stage) + 1];
+    if (stage === 'seats2') seat = 375; // added by the site, never by us: the result must flag it
+    review();
+  }
+  function review() {
+    let body = '';
+    if (stage === 'traveller') {
+      body = traveller();
+    } else if (/^seats|meals|baggage/.test(stage)) {
+      const tab = (name) => '<span class="' + (stage.startsWith(name.toLowerCase()) ? 'active' : '') + '">' + name + '</span>';
+      body = '<h2>Traveller Details</h2><p>Demo Traveller</p><nav>' + tab('Seats') + tab('Meals') + tab('Baggage') + '</nav>' +
+        (stage === 'seats1' ? '<div class="suggestion">Here’s a great-value aisle seat 21C - ₹ 375 <span class="linkText">No, Let Me Choose</span>' + optIn('YES, PLEASE') + '</div>' : '') +
+        (stage === 'meals' ? '<p>Veg meal ₹ 400</p>' + optIn('ADD') : '') +
+        '<button type="button" onclick="next()">CONTINUE</button>';
+    } else {
+      body = '<h2>Add ons</h2><p>Flight Delay Insurance, Airport Services</p>' + optIn('Add Now') +
+        '<label><input type="checkbox" checked> I understand and agree with the Fare Rules</label>' +
+        '<button type="button" onclick="overlay=\'trip\';review()">Proceed to pay</button>';
+    }
+    if (overlay === 'upsell') {
+      body += '<div class="commonOverlay"><div><p>It seems you haven\'t opted for Free Date Change ₹ 567</p>' +
+        '<button class="marketing-popup-cta" onclick="overlay=\'\';stage=\'seats1\';review()">I\'ll pass this time</button>' + optIn('ADD FREE DATE CHANGE') + '</div></div>';
+    } else if (overlay === 'trip') {
+      body += '<div class="commonOverlay trip-summary-overlay"><div><h3>Review Trip Details</h3><p>07:45 15 Dec DEL → 16:30 BOM</p>' +
+        '<p>ADULT 1 First &amp; Middle Name: ' + kept.first + '</p>' +
+        // As on the live site, "Confirm & continue" is a link with no address.
+        '<div class="trip-summary-cta-wrapper"><a class="trip-summary-cta" onclick="location.assign(\'https://payments.makemytrip.com/checkout/?id=1&region=in&v=' + v + '\')"><b>Confirm &amp; continue</b></a></div></div></div>';
+    }
+    main.innerHTML = '<h1>Complete your booking</h1>' + journey() + body + summary();
+  }
+
+  // Focusing Email opens a see-through layer over the whole page (MakeMyTrip's email suggestions) that
+  // stays until something outside the field is clicked, as on the live site.
+  document.addEventListener('focusin', (e) => {
+    if (e.target.dataset && e.target.dataset.keep === 'email' && !document.querySelector('.transparentOverlay')) {
+      e.target.insertAdjacentHTML('afterend', '<div class="transparentOverlay" style="position:fixed;inset:0;z-index:5" onclick="this.remove()"></div>');
+    }
+  });
+  document.addEventListener('focusout', (e) => {
+    const el = e.target;
+    if (el.dataset && el.dataset.keep) kept[el.dataset.keep] = el.value;
+  });
+  const OPTIONS = { day: Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')), month: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+    year: Array.from({ length: 80 }, (_, i) => String(1940 + i)), code: ['India(91)', 'United States(1)'], tcode: ['India(91)'], saved: ['India'],
+    nationality: ['British Indian Ocean Territory', 'India', 'Indonesia'] };
+  document.addEventListener('keydown', (e) => {
+    const el = e.target;
+    if (e.key !== 'Enter' || !el.dataset || !el.dataset.select) return;
+    const name = el.dataset.select;
+    const typed = el.value.trim().toLowerCase();
+    const hit = OPTIONS[name].find((o) => o.toLowerCase() === typed) || OPTIONS[name].find((o) => o.toLowerCase().includes(typed));
+    if (hit) {
+      kept[name] = hit;
+      el.value = '';
+      el.previousElementSibling.textContent = hit;
+    }
+  });
+
+  // ---------------------------------------------------------------- payment page
+  function payment() {
+    const dep = '7:45 AM';
+    const t = (id) => (v === 'labels' ? '' : ' data-testid="' + id + '"');
+    const row = (label, n) => '<p' + t('fare-summary-breakup-row') + '><span' + t('fare-summary-breakup-title') + '>' + label + '</span><span' + t('fare-summary-breakup-amount') + '>' + rupee(n) + '</span></p>';
+    main.innerHTML = '<header><p>New Delhi (DEL) → Mumbai (BOM)</p><p>Tue, 15 Dec\'26</p><p>' + dep + ' → 4:30 PM</p><p>Demo Traveller (Primary)</p></header>' +
+      '<section><b>Flight Delay Protection</b> Get ₹2000 if delayed. ' + optIn('Add @ ₹279') + '</section>' +
+      '<section><b>Bank offer</b> <p>Total Due with HDFC EMI ' + rupee(9999) + '</p></section>' +
+      '<section><p>UPI Options</p><p>Credit &amp; Debit Cards</p><p>Net Banking</p></section>' +
+      '<div class="card"><div' + t('fare-summary-total-due-container') + '><p' + t('fare-summary-total-due-row') + '><span' + t('fare-summary-total-due-title') + '>Total Due</span>' +
+      '<span' + t('fare-summary-total-due-amount') + '>' + rupee(6557 + 375 + 445) + '</span></p></div>' +
+      row('Fare', 6557 + 375) + row('Convenience Fee', 445) + '</div>';
+  }
+
+  if (location.host === 'payments.makemytrip.com') payment();
+  else if (location.pathname.startsWith('/flight/reviewDetails')) review();
+  else {
+    results();
+    addEventListener('scroll', () => { if (expanded < 0) results(); });
+    // MakeMyTrip rewrites its own address once the results are in: 15/12/2026 → 15%2F12%2F2026.
+    setTimeout(() => history.replaceState(null, '', location.pathname + '?' + new URLSearchParams(location.search).toString()), 2500);
+  }
+</script>

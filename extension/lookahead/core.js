@@ -267,7 +267,10 @@
         }
         el.scrollIntoView({ block: 'center' });
         if (el.focus) el.focus({ preventScroll: true });
+        // A look-ahead tab is never focused, so focus() and blur() fire no focusin/focusout. React listens
+        // for those (onFocus/onBlur), and some forms (MakeMyTrip) only keep a value on blur: send them.
         el.dispatchEvent(new FocusEvent('focus'));
+        el.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
         const type = (el.getAttribute('type') || '').toLowerCase();
         if (el.tagName === 'SELECT') {
           const want = String(value).trim().toLowerCase();
@@ -285,6 +288,7 @@
         }
         el.dispatchEvent(new Event('change', { bubbles: true }));
         el.dispatchEvent(new FocusEvent('blur'));
+        el.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true }));
         if (el.blur) el.blur();
         await U.sleep(120);
         return true;
@@ -387,6 +391,17 @@
   const TWIN_POLL_MS = 2000;
   const TWIN_GIVE_UP_MS = 4 * 60000;
 
+  // Is this still the results page the look-ahead started on? Sites rewrite their own address after
+  // loading (MakeMyTrip turns "15/12/2026" into "15%2F12%2F2026"), so compare the decoded addresses.
+  const decoded = (url) => {
+    try {
+      return decodeURIComponent(String(url || ''));
+    } catch (e) {
+      return String(url || '');
+    }
+  };
+  const onSearchPage = () => !!LA.state.searchUrl && decoded(location.href) === decoded(LA.state.searchUrl);
+
   function cacheKey(url) {
     return 'lookahead:' + U.hash(url);
   }
@@ -406,7 +421,7 @@
 
   // The results page's flights as they are now, for the overlay's per-card buttons.
   LA.liveCards = function () {
-    if (LA.state.status === 'idle' || location.href !== LA.state.searchUrl) return [];
+    if (LA.state.status === 'idle' || !onSearchPage()) return [];
     const adapter = LA.adapterFor(location.href);
     return adapter ? listFlights(adapter) : [];
   };
@@ -425,9 +440,18 @@
   // filled in only after that tap.
   let onUpdateFn = () => {};
   LA.maybeStart = async function (onUpdate) {
-    if (LA.state.status !== 'idle' || !P || !P.isExtension) return;
+    if (!P || !P.isExtension) return;
     const adapter = LA.adapterFor(location.href);
     if (!adapter || typeof adapter.listFlights !== 'function') return;
+    if (LA.state.status !== 'idle') {
+      // Same results page: cards that scrolled into view (MakeMyTrip only builds the ones near the
+      // screen) get their delay data too.
+      if (onSearchPage()) return loadDelays(adapter, listFlights(adapter));
+      // A new search in the same tab (the site changed the page without reloading): start over, unless
+      // a check is under way.
+      if (LA.state.status === 'running' || LA.state.status === 'checking') return;
+      LA.state.status = 'idle';
+    }
     const flights = listFlights(adapter);
     if (!flights.length) return;
 
@@ -437,6 +461,7 @@
     const searchUrl = location.href;
     Object.assign(LA.state, { status: 'checking', site: location.host, searchUrl, flights: flights.map(publicFlight), results: {},
       current: null, last: null, needsProfile: !!adapter.usesProfile, usesProfile: false, twins: {}, delays: {} });
+    delaysAsked.clear();
 
     const cached = await P.get('session', cacheKey(searchUrl));
     if (cached && cached.results && Date.now() - cached.at < CACHE_MINUTES * 60000) {
@@ -533,7 +558,7 @@
     if (LA.state.status !== 'ready' || !flightId) return;
     const adapter = LA.adapterFor(location.href);
     // Read the card again: the list may have changed since the page settled (filters, sorting, scrolling).
-    const fresh = adapter && location.href === LA.state.searchUrl ? listFlights(adapter) : [];
+    const fresh = adapter && onSearchPage() ? listFlights(adapter) : [];
     const card = fresh.find((f) => f.id === flightId);
     if (!card) return;
     const flight = publicFlight(card);
@@ -551,6 +576,10 @@
   // Delays: how late each flight on the page usually is (backend, free sources only)
   // ---------------------------------------------------------------------------
 
+  // Flights already asked about on this results page, so each is asked once.
+  const delaysAsked = new Set();
+  let delaysFailedAt = 0; // after a failed ask, wait before asking again
+
   async function loadDelays(adapter, flights) {
     const code = (fn) => {
       try {
@@ -561,15 +590,22 @@
     };
     const origin = code(adapter.origin);
     const destination = code(adapter.destination);
-    const ask = flights.filter((f) => f.flightNo).map((f) => ({
+    const ask = flights.filter((f) => f.flightNo && !delaysAsked.has(f.id)).map((f) => ({
       id: String(f.id).slice(0, 60), flightNo: String(f.flightNo).slice(0, 12), departTime: String(f.departTime || '').slice(0, 5),
       origin, destination
     })).slice(0, 30);
-    if (!ask.length) return;
+    if (!ask.length || Date.now() - delaysFailedAt < 30000) return;
+    ask.forEach((f) => delaysAsked.add(f.id));
+    const searchUrl = LA.state.searchUrl;
     // The first look at a new airport downloads a week of its departures from OpenSky: allow time for it.
     const res = await P.backend('/delays', { body: { flights: ask }, timeout: 90000 }).catch(() => null);
-    if (!res || !res.data || !res.data.flights || LA.state.searchUrl !== location.href) return;
-    LA.state.delays = res.data.flights;
+    if (!res || !res.data || !res.data.flights) {
+      ask.forEach((f) => delaysAsked.delete(f.id)); // backend down or slow: ask again in 30 s
+      delaysFailedAt = Date.now();
+      return;
+    }
+    if (LA.state.searchUrl !== searchUrl) return;
+    LA.state.delays = Object.assign({}, LA.state.delays, res.data.flights);
     onUpdateFn();
   }
 

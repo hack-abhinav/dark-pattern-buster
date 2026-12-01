@@ -25,7 +25,9 @@
     "http://127.0.0.1/*",
     "https://*.execute-api.amazonaws.com/*",
     "https://flight.yatra.com/*",
-    "https://secure.yatra.com/*"
+    "https://secure.yatra.com/*",
+    "https://www.makemytrip.com/*",
+    "https://payments.makemytrip.com/*"
   ],
   "content_scripts": [
     {
@@ -39,7 +41,9 @@
         "http://127.0.0.1/demo-site/*",
         "https://hack-abhinav.github.io/dark-pattern-buster/demo-site/*",
         "https://flight.yatra.com/*",
-        "https://secure.yatra.com/*"
+        "https://secure.yatra.com/*",
+        "https://www.makemytrip.com/flight/*",
+        "https://payments.makemytrip.com/*"
       ],
       "js": [
         "agent/core.js",
@@ -50,6 +54,7 @@
         "lookahead/core.js",
         "lookahead/adapters/flycheapo.js",
         "lookahead/adapters/yatra.js",
+        "lookahead/adapters/makemytrip.js",
         "agent/fixer.js",
         "agent/overlay.js",
         "agent/main.js"

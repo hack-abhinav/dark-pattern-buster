@@ -9,7 +9,7 @@ personally.
 Nothing opens in the user's browser: each twin is its own Chrome process, started here, driven over
 the DevTools protocol on a pipe (fd 3/4, like tests/lookahead/yatra.mjs), and deleted afterwards.
 Twins never see the user's profile, cookies or traveller details. Sites where the adapter needs real
-passenger details to reach the price (Yatra) stop at the passenger form and say so.
+passenger details to reach the price (Yatra, MakeMyTrip) stop at the passenger form and say so.
 
 Only allowlisted hosts are opened (DPB_TWIN_HOSTS). Results stored: site, flight number, totals and
 price lines.
@@ -46,7 +46,7 @@ HEADLESS = os.environ.get("DPB_TWIN_HEADLESS", "0" if IS_MAC else "1") != "0"
 NO_THROTTLE = ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
                "--disable-background-timer-throttling"]
 ALLOWED_HOSTS = {h.strip().lower() for h in os.environ.get(
-    "DPB_TWIN_HOSTS", "localhost,127.0.0.1,hack-abhinav.github.io,flight.yatra.com").split(",") if h.strip()}
+    "DPB_TWIN_HOSTS", "localhost,127.0.0.1,hack-abhinav.github.io,flight.yatra.com,www.makemytrip.com").split(",") if h.strip()}
 RUN_TIMEOUT = 150  # seconds per twin (the look-ahead itself gives up after 90 s)
 MAX_JOBS = 2
 

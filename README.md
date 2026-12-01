@@ -62,7 +62,7 @@ This is the prototype running on FlyCheapo's payment page, before and after one 
 - **One-tap "Fix it":** unticks add-ons, picks the free seat and declines extras, only after you tap.
 - **Honest Price card:** advertised vs about-to-pay vs fixed price, checked against the site's own total.
 - **Real price before you pick:** every result gets a **Real price?** button. Tap it on the flight you want and the agent walks only that flight through checkout in a background tab, stopping at the payment page to read the site's own total. It never fills payment fields or presses Pay, and hands the tab to you on a CAPTCHA, OTP or login wall. Tap **Continue** next to the real price to jump straight to that payment page with your details already filled in; the panel there flags the extras the site pre-selected so you can remove them before you pay. Once a site's hidden fees and pre-selected extras are known, every result shows its price at checkout and its honest price.
-- **Twin shopper:** after a real-price check, the backend opens two throwaway browsers (a brand-new visitor on a laptop, and one on a phone) that walk the same flight to the payment page. If they pay less for the flight itself, the panel says you're being priced personally and shows which line differs. Nothing opens in your browser, and twins never see your cookies or traveller details. Works end to end on FlyCheapo (`?mode=twins`); on Yatra a twin stops at the passenger form for now.
+- **Twin shopper:** after a real-price check, the backend opens two throwaway browsers (a brand-new visitor on a laptop, and one on a phone) that walk the same flight to the payment page. If they pay less for the flight itself, the panel says you're being priced personally and shows which line differs. Nothing opens in your browser, and twins never see your cookies or traveller details. Works end to end on FlyCheapo (`?mode=twins`); on Yatra and MakeMyTrip a twin stops at the passenger form for now, and MakeMyTrip usually refuses the twins' automated browsers outright (the panel says so).
 - **How late that exact flight has been:** a chip under every result ("~42 min late on average · on time 14% · last 7 days"); hover it for each day. It's that flight number's own history from OpenSky, the free flight-tracking network: its take-off time against the schedule on each of the last 7 days. Never an airline average: with fewer than 3 days of data it says so. Needs a free OpenSky login on the backend. FlyCheapo's flights are fictional, so they show labelled demo data.
 - **Traveller Profile:** save passenger details once (up to four travellers, in English or Hindi) from the extension's popup. They stay in your browser and are filled into the airline's passenger form only during a real-price check you started.
 - **Voice alerts (ElevenLabs):** spoken warnings in English and Hindi for elderly and low-vision users.
@@ -121,7 +121,7 @@ python3 -m http.server 8080
 
 **3. Book a flight:** open <http://localhost:8080/demo-site/> and go through search → seat → add-ons → passenger details → payment. The agent's panel appears on the right. Reload the search page once to catch the fake timer. On the payment page, leave FlyBank unchecked and tap **Fix it**: ₹5,846 drops to ₹5,198. Use **Demo controls** (bottom left) to switch to honest mode or turn single traps on and off.
 
-To see a flight's real price before you pick it, tap **Real price?** under that flight's price on the search page. When it's done, tap **Continue** next to the real price to go to that payment page. On FlyCheapo the look-ahead fills fictional passenger details. On Yatra it uses your **Traveller Profile** (open it from the extension's popup), and without one it stops at the passenger form and asks you.
+To see a flight's real price before you pick it, tap **Real price?** under that flight's price on the search page. When it's done, tap **Continue** next to the real price to go to that payment page. On FlyCheapo the look-ahead fills fictional passenger details. On Yatra and MakeMyTrip it uses your **Traveller Profile** (open it from the extension's popup), and without one it stops at the passenger form and asks you. MakeMyTrip asks for a date of birth on some airlines, so save one in the profile.
 
 **4. Optional: the AI backend.** Rules alone catch 6 of the original 8 traps. For the other two (guilt-trip wording and the double-negative checkbox), run the backend:
 
@@ -148,6 +148,8 @@ With `ANTHROPIC_API_KEY` set it asks Claude through the Claude API (each check i
 
 Both replay a local copy of Yatra's checkout and never contact Yatra. Set `CHROME_BIN` if Chrome isn't in its usual place, and `HEADED=1` if headless Chrome quits mid-run.
 
+**MakeMyTrip browser test:** `backend/.venv/bin/python tests/twins/makemytrip_checkpoint.py` walks IX-1979 through a local copy of MakeMyTrip's results, review and payment pages (`tests/lookahead/makemytrip.html`), then runs a twin and compares the two. It never contacts MakeMyTrip. See [the MakeMyTrip walkthrough](docs/09-makemytrip-recon.md).
+
 ### What the prototype does today
 
 | Part | Status |
@@ -156,7 +158,7 @@ Both replay a local copy of Yatra's checkout and never contact Yatra. Set `CHROM
 | Honest mode | Should show zero findings on all five steps |
 | Price Ledger + Honest Price card | ✅ Tracks every price line across steps; ₹5,846 → ₹5,198 |
 | Real price on the flight list | ✅ After one checkout, each flight shows "At checkout ₹5,846 · Honest ₹5,198" before you pick ([screenshot](docs/images/search-forecast.jpg)) |
-| Look-ahead ("Real price?") | ✅ FlyCheapo and Yatra: walks the flight you tap to the payment page in a background tab and reads the site's own total. **Continue** opens that payment page, with pre-selected extras flagged |
+| Look-ahead ("Real price?") | ✅ FlyCheapo, Yatra and MakeMyTrip: walks the flight you tap to the payment page in a background tab and reads the site's own total. **Continue** opens that payment page, with pre-selected extras flagged |
 | Traveller Profile | ✅ Up to four travellers, English and Hindi, saved only in the browser after consent |
 | Shared price stats | ✅ `POST /lookahead-result` stores anonymised price lines (no passenger details) and builds each site's fee and discount profile in SQLite |
 | Fix it + verify + undo | ✅ Uses the page's own controls, then checks the site's own total |
@@ -209,8 +211,8 @@ Details: [docs/07-business-and-impact.md](docs/07-business-and-impact.md)
 
 | Path | What's inside |
 |---|---|
-| [extension/](extension/) | The Chrome extension. `agent/` holds the agent: page snapshot, rule engine, Price Ledger, AI checks, Fix it, overlay. `lookahead/` holds the look-ahead and its FlyCheapo and Yatra adapters. `profile.html` is the Traveller Profile page. `yatra/` is the single-fare Yatra flow, kept as the reference for the Yatra adapter |
-| [tests/](tests/) | Browser tests that replay a local copy of Yatra's checkout |
+| [extension/](extension/) | The Chrome extension. `agent/` holds the agent: page snapshot, rule engine, Price Ledger, AI checks, Fix it, overlay. `lookahead/` holds the look-ahead and its FlyCheapo, Yatra and MakeMyTrip adapters. `profile.html` is the Traveller Profile page. `yatra/` is the single-fare Yatra flow, kept as the reference for the Yatra adapter |
+| [tests/](tests/) | Browser tests that replay local copies of Yatra's and MakeMyTrip's checkouts |
 | [demo-site/](demo-site/) | FlyCheapo, the fictional airline with 9 switchable traps and an honest mode |
 | [backend/](backend/) | FastAPI: Claude checks, ElevenLabs voice, SQLite storage, local evidence, optional AWS template, tests |
 | [docs/01-problem.md](docs/01-problem.md) | The problem, survey numbers, Indian rules and gaps in today's options |
@@ -221,6 +223,7 @@ Details: [docs/07-business-and-impact.md](docs/07-business-and-impact.md)
 | [docs/06-hack-day-plan.md](docs/06-hack-day-plan.md) | 24-hour timeline, workstreams, checkpoints, demo script, risks and fallbacks |
 | [docs/07-business-and-impact.md](docs/07-business-and-impact.md) | Impact, feasibility, revenue, go-to-market and roadmap |
 | [docs/08-real-site-recon.md](docs/08-real-site-recon.md) | Yatra guest checkout from flight search to the payment gateway |
+| [docs/09-makemytrip-recon.md](docs/09-makemytrip-recon.md) | MakeMyTrip guest checkout from flight search to the payment page |
 
 <!-- whack:readme:start:sites -->
 ## What it does and where it runs

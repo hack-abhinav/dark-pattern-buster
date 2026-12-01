@@ -16,8 +16,33 @@ Run locally:  uvicorn app.main:app --port 8000
 
 from __future__ import annotations
 
+import os
 import re
+import sys
+from pathlib import Path
 from typing import List, Literal, Optional
+
+
+def _load_dotenv(path: Path) -> None:
+    """Read KEY=value lines from backend/.env (gitignored) so local keys such as OPENSKY_CLIENT_ID and
+    OPENSKY_CLIENT_SECRET don't have to be exported in every terminal. Variables already set in the
+    environment win. Skipped under pytest, so tests never pick up real keys."""
+    if "pytest" in sys.modules or not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip().removeprefix("export ").strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if key:
+            os.environ.setdefault(key, value)
+
+
+_load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
