@@ -61,7 +61,8 @@ This is the prototype running on FlyCheapo's payment page, before and after one 
 - **Price Ledger:** tracks every rupee added between checkout steps, so late fees and sneaked extras can't hide.
 - **One-tap "Fix it":** unticks add-ons, picks the free seat and declines extras, only after you tap.
 - **Honest Price card:** advertised vs about-to-pay vs fixed price, checked against the site's own total.
-- **Real price before you pick:** once a site's hidden fees and pre-selected extras are known (from your earlier checkout, or other users' through the backend), every result on the listing page shows its price at checkout and its honest price.
+- **Real price before you pick:** tap **Find real price** on a results page and the agent walks up to 3 flights through checkout in background tabs, one at a time, stopping at the payment page to read the site's own total. It never fills payment fields or presses Pay, and hands the tab to you on a CAPTCHA, OTP or login wall. Once a site's hidden fees and pre-selected extras are known, every result shows its price at checkout and its honest price.
+- **Traveller Profile:** save passenger details once (up to four travellers, in English or Hindi) from the extension's popup. They stay in your browser and are filled into the airline's passenger form only during a real-price check you started.
 - **Voice alerts (ElevenLabs):** spoken warnings in English and Hindi for elderly and low-vision users.
 - **Complaint draft:** prepares a complaint for the National Consumer Helpline (1915), with the evidence attached.
 - **Never pays for you:** the agent never types payment details and never presses Pay.
@@ -99,7 +100,7 @@ Full technical blueprint: [docs/03-architecture.md](docs/03-architecture.md) · 
 | Detection rules | JavaScript heuristics: pre-ticked inputs, timer resets, price jumps, hidden text | Fast, free and works offline for the common traps |
 | AI / ML | Claude through the Claude API (default Claude Opus 5.5, set by `CLAUDE_MODEL`); Amazon Bedrock optional; a local fallback when neither is set up | Reads button wording (and, later, screenshots) to catch guilt-trips and double negatives |
 | Backend | FastAPI (Python), run on a laptop or any free Python host | No cloud account or credits needed |
-| Database / storage | SQLite file, local evidence folder | Price Ledger and site Fairness Scores; evidence screenshots. Zero setup |
+| Database / storage | SQLite file, local evidence folder | Price Ledger, site Fairness Scores and look-ahead price checks; evidence screenshots. Zero setup |
 | Voice | ElevenLabs text-to-speech | Spoken warnings in English and Hindi |
 | Hosting | GitHub Pages | Free hosting for the FlyCheapo demo site |
 | Hardware | None | Runs on any laptop with Chrome |
@@ -117,6 +118,8 @@ python3 -m http.server 8080
 **2. Load the extension:** open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder.
 
 **3. Book a flight:** open <http://localhost:8080/demo-site/> and go through search → seat → add-ons → passenger details → payment. The agent's panel appears on the right. Reload the search page once to catch the fake timer. On the payment page, leave FlyBank unchecked and tap **Fix it**: ₹5,846 drops to ₹5,198. Use **Demo controls** (bottom left) to switch to honest mode or turn single traps on and off.
+
+To see the real price before you pick, tap **Find real price** in the panel on the search page. On FlyCheapo the look-ahead fills fictional passenger details. On Yatra it uses your **Traveller Profile** (open it from the extension's popup), and without one it stops at the passenger form and asks you.
 
 **4. Optional: the AI backend.** Rules alone catch 6 of the original 8 traps. For the other two (guilt-trip wording and the double-negative checkbox), run the backend:
 
@@ -145,16 +148,19 @@ Both replay a local copy of Yatra's checkout and never contact Yatra. Set `CHROM
 
 | Part | Status |
 |---|---|
-| Detection on FlyCheapo | The original 8 traps have detection support (6 by rules, 2 by AI). Check the FlyBank fee change manually. |
-| Honest mode | The expected finding count is zero. |
+| Detection on FlyCheapo | ✅ The original 8 traps (6 by rules, 2 by AI). Trap 9, the FlyBank fee change, isn't detected yet: check it by hand |
+| Honest mode | Should show zero findings on all five steps |
 | Price Ledger + Honest Price card | ✅ Tracks every price line across steps; ₹5,846 → ₹5,198 |
 | Real price on the flight list | ✅ After one checkout, each flight shows "At checkout ₹5,846 · Honest ₹5,198" before you pick ([screenshot](docs/images/search-forecast.jpg)) |
+| Look-ahead ("Find real price") | ✅ FlyCheapo and Yatra: walks up to 3 flights to the payment page in background tabs and reads the site's own total |
+| Traveller Profile | ✅ Up to four travellers, English and Hindi, saved only in the browser after consent |
+| Shared price stats | ✅ `POST /lookahead-result` stores anonymised price lines (no passenger details) and builds each site's fee and discount profile in SQLite |
 | Fix it + verify + undo | ✅ Uses the page's own controls, then checks the site's own total |
 | Voice alerts | ✅ English and Hindi (ElevenLabs through the backend, browser voice as fallback) |
 | Complaint draft + evidence | ✅ Draft text, anonymised ledger download, screenshot in the extension |
 | Read-only check on any site | ✅ From the extension's popup; changes nothing |
 | Backend without cloud credits | ✅ Claude API or local fallback, SQLite storage, local evidence; AWS template kept as an option |
-| Real-site testing, TypeScript + React port, Chrome side panel | Next, before and on hack day |
+| More real sites, TypeScript + React port, Chrome side panel | Next, on hack day |
 
 ## Why it's new
 
@@ -199,7 +205,8 @@ Details: [docs/07-business-and-impact.md](docs/07-business-and-impact.md)
 
 | Path | What's inside |
 |---|---|
-| [extension/](extension/) | The Chrome extension. `agent/` holds the agent: page snapshot, rule engine, Price Ledger, AI checks, Fix it, overlay |
+| [extension/](extension/) | The Chrome extension. `agent/` holds the agent: page snapshot, rule engine, Price Ledger, AI checks, Fix it, overlay. `lookahead/` holds the look-ahead and its FlyCheapo and Yatra adapters. `profile.html` is the Traveller Profile page. `yatra/` is the single-fare Yatra flow, kept as the reference for the Yatra adapter |
+| [tests/](tests/) | Browser tests that replay a local copy of Yatra's checkout |
 | [demo-site/](demo-site/) | FlyCheapo, the fictional airline with 9 switchable traps and an honest mode |
 | [backend/](backend/) | FastAPI: Claude checks, ElevenLabs voice, SQLite storage, local evidence, optional AWS template, tests |
 | [docs/01-problem.md](docs/01-problem.md) | The problem, survey numbers, Indian rules and gaps in today's options |
