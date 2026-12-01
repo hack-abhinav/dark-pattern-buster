@@ -127,11 +127,24 @@ try:
     shot = browser.send("Page.captureScreenshot", {"format": "png"}, session=page)
     OUT.write_bytes(base64.b64decode(shot["data"]))
     print("screenshot:", OUT)
+    # "Book as a new visitor": offered only when the laptop twin paid less; opens the search in a private window.
+    nv = agent("DPB.lookahead.newVisitorPrice('FC 214')")
+    print("new-visitor offer:", nv)
+    fresh_ok = nv is None
+    if nv:
+        before = {k for k, t in browser.targets.items() if t.get("type") == "page"}
+        opened = agent("DPB.lookahead.openAsNewVisitor('FC 214')")
+        new = until(lambda: [t for k, t in browser.targets.items() if t.get("type") == "page" and k not in before
+                             and t.get("url", "").startswith(SEARCH)], "the private window", 15)
+        mine = browser.targets[target].get("browserContextId")
+        private = all(t.get("browserContextId") != mine for t in new)
+        print("opened:", opened, [t["url"] for t in new], "own (private) context:", private)
+        fresh_ok = bool(opened and opened.get("ok")) and private and nv.get("price") == 5198 and nv.get("you") == 5599
     if HONEST:
-        ok = you.get("total") == 5198 and twins.get("verdict") == "same"
+        ok = you.get("total") == 5198 and twins.get("verdict") == "same" and nv is None
     else:
         ok = (you.get("total") == 6247 and twins.get("verdict") == "more" and twins.get("gap") == 401
-              and delay.get("source") == "demo" and len(delay.get("history") or []) == 7)
+              and delay.get("source") == "demo" and len(delay.get("history") or []) == 7 and fresh_ok)
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 finally:
