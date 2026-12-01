@@ -1,4 +1,6 @@
-// A run starts only from the extension popup. Navigation uses Yatra's own
+// A run starts only on a yatra:start message. No UI sends one: the look-ahead in
+// lookahead/adapters/yatra.js drives Yatra, and tests/yatra/lookahead.mjs starts
+// this flow directly (see docs/08-real-site-recon.md). Navigation uses Yatra's own
 // controls, so the selected fare, discounts and available extras stay live.
 (() => {
   'use strict';

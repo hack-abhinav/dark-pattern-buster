@@ -1,6 +1,7 @@
 // Run with a Chromium build that supports Extensions.loadUnpacked (Chrome 137+).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -10,12 +11,25 @@ import { setTimeout as delay } from 'node:timers/promises';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const html = await readFile(new URL('checkout.html', import.meta.url), 'utf8');
 const profile = await mkdtemp(path.join(tmpdir(), 'yatra-lookahead-test-'));
-const executable = process.env.CHROME_BIN || (process.platform === 'win32'
-  ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : 'chromium');
-const chrome = spawn(executable, ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
+const executable = process.env.CHROME_BIN || {
+  win32: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+}[process.platform] || 'chromium';
+// HEADED=1 shows the browser. Some Chrome installs quit headless runs after about 30 seconds.
+const headless = process.env.HEADED === '1' ? [] : ['--headless=new'];
+const chrome = spawn(executable, [...headless, '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
   '--disable-background-networking', '--no-first-run', '--user-data-dir=' + profile], {
   stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true
 });
+let closing = false;
+function abort(message) {
+  console.error(message);
+  rmSync(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
+  process.exit(1);
+}
+chrome.on('error', (e) => abort('Could not start ' + executable + ' (' + e.message + '). Set CHROME_BIN to Chrome or Chromium 137+.'));
+chrome.on('exit', (code, signal) => closing ||
+  abort('Chrome exited mid-run (' + (signal || 'code ' + code) + ').' + (headless.length ? ' Try HEADED=1.' : '')));
 let seq = 0;
 let buffer = '';
 const pending = new Map();
@@ -171,6 +185,7 @@ try {
     if (childTarget) await send('Target.closeTarget', { targetId: childTarget.targetId });
   }
 } finally {
+  closing = true;
   const closed = new Promise((resolve) => chrome.once('exit', resolve));
   await send('Browser.close').catch(() => chrome.kill());
   await closed;

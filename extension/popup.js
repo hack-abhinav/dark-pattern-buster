@@ -9,8 +9,6 @@ function show(el, text, cls) {
 }
 
 async function load() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (/^https:\/\/(?:[\w-]+\.)*yatra\.com\//i.test(tab?.url || '')) $('yatra').hidden = false;
   const { settings } = await chrome.storage.local.get('settings');
   const s = settings || {};
   $('backend').value = s.backendUrl || 'http://localhost:8000';
@@ -58,28 +56,6 @@ $('check').addEventListener('click', async () => {
     show($('status'), 'Checking this page (read-only). See the panel on the right.', 'ok');
   } catch (e) {
     show($('status'), "Chrome doesn't allow extensions on this page.", 'warn');
-  }
-});
-
-$('lookahead').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const fields = ['first', 'last', 'email', 'phone', 'gender'];
-  const guest = Object.fromEntries(fields.map((key) => [key, $('guest-' + key).value.trim()]));
-  const filled = fields.filter((key) => guest[key]);
-  if (filled.length && filled.length !== fields.length) {
-    show($('yatra-status'), 'Fill all five guest fields, or leave them blank to enter them on Yatra.', 'warn');
-    return;
-  }
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const result = await chrome.tabs.sendMessage(tab.id, {
-      type: 'yatra:start', suggestedSeats: $('suggested-seats').checked, profile: filled.length ? guest : null
-    });
-    if (result.error) return show($('yatra-status'), result.error, 'warn');
-    $('lookahead').reset();
-    show($('yatra-status'), 'Following ' + result.started + '. See the quote on Yatra.', 'ok');
-  } catch {
-    show($('yatra-status'), 'Reload the Yatra tab, then open the selected fare and try again.', 'warn');
   }
 });
 

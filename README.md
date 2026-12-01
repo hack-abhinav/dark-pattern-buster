@@ -134,7 +134,7 @@ With `ANTHROPIC_API_KEY` set it asks Claude through the Claude API (each check i
 
 **Tests:** `cd backend && .venv/bin/python -m pytest` (10 tests).
 
-**Yatra look-ahead.** On a domestic flight result, open **View Fares**, select the fare, then open the extension and choose **Look ahead to final price**. You can also start on **Your Trip Details**. The quote shows the selected add-ons, checkout fees, gateway convenience fee and Yatra’s **You Pay** amount. See the [Yatra walkthrough and browser check](docs/08-real-site-recon.md#running-the-look-ahead).
+**Yatra browser test:** `node tests/yatra/lookahead.mjs` from the repo root. It needs Node.js 18 or newer and Chrome or Chromium 137 or newer. Set `CHROME_BIN` if Chrome isn't in its usual place, and `HEADED=1` if headless Chrome quits mid-run. It replays a local copy of Yatra's checkout and never contacts Yatra. See [the Yatra walkthrough and browser test](docs/08-real-site-recon.md#browser-test).
 
 ### What the prototype does today
 
