@@ -291,8 +291,8 @@ Browser-side storage is enabled in [`extension/manifest.json`](extension/manifes
 - `POST /speak` ([`backend/app/main.py`](backend/app/main.py))
 - `POST /ledger-summary` ([`backend/app/main.py`](backend/app/main.py))
 - `POST /lookahead-result` ([`backend/app/main.py`](backend/app/main.py))
-- `POST /evidence` ([`backend/app/main.py`](backend/app/main.py))
-- `GET /evidence/{session}/{name}` ([`backend/app/main.py`](backend/app/main.py))
+- `POST /delays` ([`backend/app/main.py`](backend/app/main.py))
+- `POST /twins` ([`backend/app/main.py`](backend/app/main.py))
 <!-- whack:readme:end:api -->
 
 <!-- whack:readme:start:configuration -->
