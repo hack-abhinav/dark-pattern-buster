@@ -167,7 +167,8 @@
     .twins { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
     .twins li { border: 0; padding: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
     .twins li b { font-variant-numeric: tabular-nums; }
-    .twins li.you b { color: #e11d48; }
+    .twins li.you.more b { color: #e11d48; }
+    .twins li.you.less b { color: #15803d; }
     .twinbtn { margin-top: 8px; width: 100%; border: 0; border-radius: 10px; padding: 9px 12px; font: inherit; font-weight: 800; font-size: 14px; cursor: pointer; background: #16a34a; color: #fff; }
     .twinbtn:hover { background: #15803d; }
   `;
@@ -547,7 +548,7 @@
     // Each twin is compared where both got to: the payment page, or an earlier step both recorded.
     const compared = (t.twins || []).filter((x) => x.compared != null);
     const you = compared.length ? compared[0].you_compared : t.you_honest != null ? t.you_honest : card.honest;
-    const rows = [`<li class="you"><span>You</span><b>${money(you)}</b></li>`].concat((t.twins || []).map((x) =>
+    const rows = [`<li class="you ${t.verdict === 'more' || t.verdict === 'less' ? t.verdict : ''}"><span>You</span><b>${money(you)}</b></li>`].concat((t.twins || []).map((x) =>
       `<li><span>${esc(x.label)}</span><b>${x.compared != null ? money(x.compared) : '—'}</b></li>`));
     const where = t.compared_at === 'payment' || !t.compared_at
       ? 'The price at the payment page for the flight itself, leaving out extras the site pre-ticked.'
@@ -564,7 +565,7 @@
     const failed = (t.twins || []).filter((x) => x.compared == null);
     let head = '';
     if (t.verdict === 'more') head = `<p class="warn">You're being charged ${money(t.gap)} more than a new visitor for ${name}. This site seems to price you personally (your cookies, history or device).</p>`;
-    else if (t.verdict === 'less') head = `<p class="ok">You pay ${money(t.gap)} less than a twin for ${name}. No sign you're being charged extra.</p>`;
+    else if (t.verdict === 'less') head = `<p class="ok">You pay ${money(t.gap)} less than a new visitor for ${name}. No sign you're being charged extra.</p>`;
     else if (t.verdict === 'same') head = `<p class="ok">A new visitor pays the same for ${name}. No personal pricing found.</p>`;
     else head = `<p class="warn">The twin shopper couldn't get a price to compare for ${name}.</p>`;
     const nv = DPB.lookahead && DPB.lookahead.newVisitorPrice ? DPB.lookahead.newVisitorPrice(card.flightId) : null;
@@ -703,7 +704,13 @@
             ? `<span class="twin bad">A new visitor pays ${money(card.honest - t.gap)} (you +${money(t.gap)})</span>`
             : `<span class="twin bad">A new visitor's fare is ${money(t.gap)} lower</span>`;
         }
-        else if (t && t.status === 'done' && (t.verdict === 'same' || t.verdict === 'less')) twin = '<span class="twin good">Same or less for a new visitor ✓</span>';
+        // "less" means the user pays less than a new visitor (the twin pays more), not the other way round.
+        else if (t && t.status === 'done' && t.verdict === 'less') {
+          twin = t.compared_at === 'payment'
+            ? `<span class="twin good">You pay ${money(t.gap)} less than a new visitor ✓</span>`
+            : `<span class="twin good">Your fare is ${money(t.gap)} lower than a new visitor's ✓</span>`;
+        }
+        else if (t && t.status === 'done' && t.verdict === 'same') twin = '<span class="twin good">A new visitor pays the same ✓</span>';
         const html = `Real price <b>${money(card.honest)}</b>${fee > 0 ? ` <small>incl. ${money(fee)} fee</small>` : ''}${twin}`;
         if (spot.tag.innerHTML !== html) spot.tag.innerHTML = html;
         if (tip && tip.owner === spot.tag) showBreakup(spot.tag, card); // keep an open breakdown up to date
