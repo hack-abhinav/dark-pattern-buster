@@ -235,6 +235,13 @@
       const results = la ? Object.values(la.results || {}) : [];
       const asked = results.find((r) => r.status === 'needs_user');
       const askedNote = asked ? '<p class="warn">The site asked for you (a check or login) in the tab I opened, so I stopped there.</p>' : '';
+      if (la && la.status === 'ready' && !DPB.state.readOnly) {
+        const n = la.flights.length;
+        return `<div class="hero"><div class="pline"><span>What will ${n === 1 ? 'this flight' : `the top ${n}`} really cost?</span></div>
+          <p>I can take ${n === 1 ? 'it' : 'each one'} up to the payment page in a background tab and read the final price. I never pay.</p>
+          ${la.usesProfile ? '<p>I\'ll fill in your saved traveller details on the passenger form.</p>' : '<p>No saved traveller details, so the site may stop at the passenger form and ask you.</p>'}
+          <div class="fixrow"><button class="primary" data-lookahead>Find real price</button></div></div>`;
+      }
       if (la && la.status === 'running') {
         return `<div class="hero"><div class="pline"><span>Checking real prices… ${results.length} of ${la.flights.length}</span></div>
           <p>I'm taking each flight up to the payment page in a background tab. I never pay.</p>${askedNote}</div>`;
@@ -632,9 +639,10 @@
 
   async function onPanelClick(e) {
     if (e.target.closest('.switch')) return;
-    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier]');
+    const t = e.target.closest('[data-collapse],[data-fix],[data-undo],[data-speak],[data-lang],[data-complaint],[data-copy],[data-evidence],[data-open],[data-earlier],[data-lookahead]');
     if (!t) return;
     if (t.hasAttribute('data-collapse')) return toggle(true);
+    if (t.hasAttribute('data-lookahead')) return DPB.lookahead && DPB.lookahead.start();
     if (t.hasAttribute('data-fix')) {
       ui.busy = true;
       O.render();

@@ -165,8 +165,8 @@ async function runLookahead(run, msg, flights) {
     else result = await lookOne(run, msg, flight);
     results.push({ flightId: flight.id, status: result.status, total: result.total, reachedStep: result.reachedStep, reason: result.reason });
     await tell(run, Object.assign({ type: 'lookahead:result', searchUrl: run.searchUrl, flightId: flight.id }, result));
-    if (result.status === 'ok') {
-      // Anonymised: the site, the advertised fare and the price lines. No passenger details.
+    if (result.status === 'ok' && typeof result.total === 'number') {
+      // Anonymised (the backend rejects a null total with 422): the site, the advertised fare and the price lines. No passenger details.
       callBackend({
         path: '/lookahead-result',
         body: { site: msg.site, advertised: flight.advertised, total: result.total, lines: result.lines }

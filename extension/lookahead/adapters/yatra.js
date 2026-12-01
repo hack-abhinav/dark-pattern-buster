@@ -175,7 +175,8 @@
       return ctx.stop('needs_user', 'No saved traveller profile (name, email and phone are needed). Fill the form in this tab, or save a profile first.');
     }
     const gender = /^(m|male|man)$/.test(p.gender) ? 'Male' : /^(f|female|woman)$/.test(p.gender) ? 'Female' : '';
-    if (!gender) return ctx.stop('needs_user', 'Yatra asks for gender as Male or Female; please choose it in this tab.');
+    // Yatra only offers Male / Female. For "other" or "prefer-not-to-say" we don't guess: the user picks.
+    if (!gender) return ctx.stop('needs_user', 'Yatra only offers Male or Female for gender, so I left that choice to you in this tab.');
     await ctx.step('Passenger details');
 
     const byPh = (re) => Array.from(document.querySelectorAll('input')).find((i) => visible(i) && re.test(i.placeholder || ''));

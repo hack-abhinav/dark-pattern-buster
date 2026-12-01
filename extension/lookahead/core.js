@@ -149,38 +149,40 @@
 
   const STOPPED = new Error('look-ahead stopped');
 
+  // The traveller profile the options page saves (sanvi/profile):
+  //   { travellers: [{ firstName, lastName, gender, dob }], email, phone, consentAt }
+  // gender is "female" | "male" | "other" | "prefer-not-to-say"; dob is YYYY-MM-DD.
+  // Only used once the user has agreed (consentAt set). Otherwise null: the adapter decides what to do
+  // without one (Yatra stops at the passenger form and asks the user).
   async function readProfile() {
     try {
       const got = await chrome.storage.local.get(PROFILE_KEY);
       const p = got && got[PROFILE_KEY];
       if (!p || typeof p !== 'object') return null;
-      const pick = (...keys) => {
-        for (const k of keys) if (p[k] != null && String(p[k]).trim()) return String(p[k]).trim();
-        return '';
-      };
-      let first = pick('firstName', 'first_name', 'givenName', 'first');
-      let last = pick('lastName', 'last_name', 'familyName', 'surname', 'last');
-      const full = pick('name', 'fullName', 'full_name');
-      if (!first && full) {
-        const parts = full.split(/\s+/);
-        last = last || (parts.length > 1 ? parts.pop() : '');
-        first = parts.join(' ');
-      }
+      if (typeof p.consentAt !== 'string' || !p.consentAt.trim()) return null;
+      const t = Array.isArray(p.travellers) && p.travellers[0];
+      if (!t || typeof t !== 'object') return null;
+      const str = (v) => (v == null ? '' : String(v).trim());
       return {
-        firstName: first,
-        middleName: pick('middleName', 'middle_name', 'middle'),
-        lastName: last,
-        gender: pick('gender', 'sex').toLowerCase(),
-        dob: pick('dob', 'dateOfBirth', 'date_of_birth', 'birthDate'), // YYYY-MM-DD
-        email: pick('email', 'emailAddress'),
-        phone: pick('phone', 'mobile', 'phoneNumber').replace(/[^\d+]/g, ''),
-        countryCode: pick('countryCode', 'phoneCountryCode', 'dialCode') || '+91',
-        nationality: pick('nationality', 'country') || 'IN'
+        firstName: str(t.firstName),
+        middleName: str(t.middleName),
+        lastName: str(t.lastName),
+        gender: str(t.gender).toLowerCase(),
+        dob: str(t.dob),
+        email: str(p.email),
+        phone: str(p.phone).replace(/[^\d+]/g, ''),
+        countryCode: str(p.countryCode) || '+91',
+        nationality: str(p.nationality) || 'IN'
       };
     } catch (e) {
       return null;
     }
   }
+
+  // Whether a look-ahead would fill the user's saved details (so the button can say so).
+  LA.hasProfile = async function () {
+    return !!(await readProfile());
+  };
 
   function makeCtx(job) {
     let stopped = false;
@@ -362,21 +364,28 @@
     return { id: f.id, label: f.label, flightNo: f.flightNo, departTime: f.departTime, advertised: f.advertised };
   }
 
-  // Called on every scan of a results page. Starts once per page load, when the adapter sees results.
+  function listFlights(adapter) {
+    try {
+      return adapter.listFlights().filter((f) => f && f.id && f.advertised > 0).slice(0, LA.MAX_FLIGHTS);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // Called on every scan of a results page. Never opens a tab by itself: it gets the look-ahead "ready"
+  // (or shows cached results) and the overlay offers a "Find real price" button that calls LA.start.
+  // The profile page promises the user's details are filled in only after that tap.
+  let onUpdateFn = () => {};
   LA.maybeStart = async function (onUpdate) {
     if (LA.state.status !== 'idle' || !P || !P.isExtension) return;
     const adapter = LA.adapterFor(location.href);
     if (!adapter || typeof adapter.listFlights !== 'function') return;
-    let flights = [];
-    try {
-      flights = adapter.listFlights().filter((f) => f && f.id && f.advertised > 0).slice(0, LA.MAX_FLIGHTS);
-    } catch (e) {
-      return;
-    }
+    const flights = listFlights(adapter);
     if (!flights.length) return;
 
+    onUpdateFn = onUpdate;
     const searchUrl = location.href;
-    Object.assign(LA.state, { status: 'running', site: location.host, searchUrl, flights: flights.map(publicFlight), results: {} });
+    Object.assign(LA.state, { status: 'checking', site: location.host, searchUrl, flights: flights.map(publicFlight), results: {}, usesProfile: false });
 
     const cached = await P.get('session', cacheKey(searchUrl));
     if (cached && Date.now() - cached.at < CACHE_MINUTES * 60000 &&
@@ -386,18 +395,38 @@
       onUpdate();
       return;
     }
+    LA.state.usesProfile = await LA.hasProfile();
+    LA.state.status = 'ready';
+    onUpdate();
+  };
 
-    chrome.runtime.onMessage.addListener((msg) => {
-      if (!msg || msg.type !== 'lookahead:result' || msg.searchUrl !== searchUrl) return;
-      LA.state.results[msg.flightId] = msg;
-      if (LA.state.flights.every((f) => LA.state.results[f.id])) {
-        LA.state.status = 'done';
-        P.set('session', cacheKey(searchUrl), { at: Date.now(), results: LA.state.results });
-      }
-      onUpdate();
-    });
+  // The user tapped "Find real price".
+  let listening = false;
+  LA.start = async function () {
+    if (LA.state.status !== 'ready') return;
+    const onUpdate = onUpdateFn;
+    const adapter = LA.adapterFor(location.href);
+    // Results may have changed since the page settled (filters, sorting): take the current top ones.
+    const fresh = adapter && location.href === LA.state.searchUrl ? listFlights(adapter) : [];
+    if (fresh.length) LA.state.flights = fresh.map(publicFlight);
+    const searchUrl = LA.state.searchUrl;
+    LA.state.status = 'running';
+    onUpdate();
 
-    const res = await P.send({ type: 'lookahead:start', site: location.host, searchUrl, flights: LA.state.flights });
+    if (!listening) {
+      listening = true;
+      chrome.runtime.onMessage.addListener((msg) => {
+        if (!msg || msg.type !== 'lookahead:result' || msg.searchUrl !== LA.state.searchUrl) return;
+        LA.state.results[msg.flightId] = msg;
+        if (LA.state.flights.every((f) => LA.state.results[f.id])) {
+          LA.state.status = 'done';
+          P.set('session', cacheKey(LA.state.searchUrl), { at: Date.now(), results: LA.state.results });
+        }
+        onUpdateFn();
+      });
+    }
+
+    const res = await P.send({ type: 'lookahead:start', site: LA.state.site, searchUrl, flights: LA.state.flights });
     if (!res || res.error) LA.state.status = 'failed';
     onUpdate();
   };
