@@ -1,0 +1,42 @@
+{
+  "categories": {
+    "general": ["overview", "problem", "features", "tech-stack", "testing"],
+    "ai-ml": ["models", "datasets", "training-inference", "evaluation", "limitations"],
+    "fintech": ["financial-use-case", "transaction-workflow", "security-compliance", "data-handling"],
+    "web-app": ["architecture", "installation", "usage", "deployment"],
+    "developer-tool": ["installation", "commands", "integrations", "configuration"],
+    "browser-extension": ["sites", "permissions", "load-unpacked", "architecture"],
+    "mobile-app": ["mobile-platforms", "installation", "usage", "architecture", "configuration"],
+    "data-pipeline": ["pipeline", "datasets", "installation", "usage", "data-handling"],
+    "api-service": ["architecture", "api", "installation", "usage", "configuration", "deployment"]
+  },
+  "sections": {
+    "overview": {"title": "Overview", "aliases": "^overview$|^about\\b|^introduction$|^summary$"},
+    "problem": {"title": "Problem", "aliases": "\\bproblem\\b|^motivation$|^challenge$"},
+    "features": {"title": "Features", "aliases": "\\bfeatures?\\b|^capabilities$"},
+    "financial-use-case": {"title": "Financial use case", "aliases": "financial use case|^use cases?$|^the problem\\b"},
+    "sites": {"title": "What it does and where it runs", "aliases": "\\bsupported (sites|websites)\\b|where it runs|^site coverage$"},
+    "permissions": {"title": "Permissions and why", "aliases": "\\bpermissions\\b"},
+    "transaction-workflow": {"title": "Transaction workflow", "aliases": "transaction workflow|payment flow|checkout workflow|one booking, before and after"},
+    "architecture": {"title": "Architecture", "aliases": "\\barchitecture\\b|^how it works$|^design overview$"},
+    "tech-stack": {"title": "Tech stack", "aliases": "tech(nology)? stack|^technologies$|^dependencies$"},
+    "models": {"title": "Models", "aliases": "^models?$|^models? used$|^model selection$"},
+    "datasets": {"title": "Datasets", "aliases": "\\bdatasets?\\b|^data sources?$"},
+    "training-inference": {"title": "Training and inference", "aliases": "\\btraining\\b|\\binference\\b"},
+    "evaluation": {"title": "Evaluation metrics", "aliases": "\\bevaluation\\b|^metrics$|^benchmarks$"},
+    "limitations": {"title": "Limitations", "aliases": "\\blimitations\\b|^known issues$|^unsupported\\b"},
+    "security-compliance": {"title": "Security and compliance", "aliases": "\\bsecurity\\b|\\bcompliance\\b|^privacy and security$"},
+    "data-handling": {"title": "Data handling", "aliases": "^data handling$|^data (we store|storage|privacy)$|^privacy policy$"},
+    "mobile-platforms": {"title": "Mobile platforms", "aliases": "\\bmobile platforms\\b|^supported platforms$"},
+    "pipeline": {"title": "Pipeline stages", "aliases": "\\bpipeline stages\\b|^data flow$"},
+    "api": {"title": "API endpoints", "aliases": "^api( reference| endpoints| routes| documentation)?$|^endpoints$"},
+    "load-unpacked": {"title": "Load unpacked", "aliases": "\\bload unpacked\\b|^install the extension$|^extension setup$"},
+    "installation": {"title": "Installation", "aliases": "^install(ation)?\\b|^setup$|^getting started$|^quick ?start$|^run (the|locally)\\b"},
+    "usage": {"title": "Usage", "aliases": "^usage\\b|^how to use\\b|^quick ?start$|^getting started$|^run (the|locally)\\b"},
+    "commands": {"title": "Commands and CLI reference", "aliases": "\\bcommands?\\b|\\bcli reference\\b"},
+    "configuration": {"title": "Configuration", "aliases": "^configuration\\b|^config$|^environment variables$"},
+    "integrations": {"title": "Integrations", "aliases": "\\bintegrations\\b|^ci(/cd)?$"},
+    "deployment": {"title": "Deployment", "aliases": "\\bdeploy(ment|ing)?\\b|^hosting$"},
+    "testing": {"title": "Testing", "aliases": "^tests?\\b|^testing\\b|^running (the )?tests$"}
+  }
+}
