@@ -34,12 +34,38 @@ self.dpbGroupQuotes = (() => {
 
   function searchForParty(searchUrl, count) {
     const url = new URL(searchUrl);
-    const keys = ['adult', 'adults', 'adt', 'adultCount', 'noOfAdults']
-      .filter((key) => /^\d+$/.test(url.searchParams.get(key) || ''));
+    // Yatra's own search URLs say ADT=2; match any spelling of the adult count, whatever its case.
+    const keys = [...new Set(url.searchParams.keys())]
+      .filter((key) => /^(?:adults?|adt|adultcount|noofadults)$/i.test(key) && /^\d+$/.test(url.searchParams.get(key) || ''));
     // Reuse only a count parameter that Yatra provided in this search URL.
     // The adapter still requires the site's visible passenger count before booking.
     if (keys.length === 1) url.searchParams.set(keys[0], String(count));
     return url.href;
+  }
+
+  // A brand-new visitor who jumps straight to a results link gets Yatra's "could not find the resource" page
+  // (its own advice: "try us from Yatra.com Home Page again"). Each quote session is brand new, so it opens
+  // the home page first, the way a person arrives, and searches from there.
+  const HOME = 'https://www.yatra.com/';
+  function loaded(tabId, timeout) {
+    return new Promise((resolve) => {
+      const done = (ok) => {
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(listen);
+        resolve(ok);
+      };
+      const listen = (id, info) => {
+        if (id === tabId && info.status === 'complete') done(true);
+      };
+      const timer = setTimeout(() => done(false), timeout);
+      chrome.tabs.onUpdated.addListener(listen);
+    });
+  }
+
+  async function visitHome(tabId) {
+    const home = loaded(tabId, 20000);
+    await chrome.tabs.update(tabId, { url: HOME });
+    await home; // a slow home page is not fatal: the search below still runs, and its own checks apply
   }
 
   const incognitoWindows = async () => (await chrome.windows.getAll()).filter((w) => w.incognito);
@@ -84,7 +110,10 @@ self.dpbGroupQuotes = (() => {
     }
     run.phase = 'running';
     run.reason = '';
+    run.job.step = 'Opening Yatra';
     await save(run);
+    await visitHome(tab.id);
+    if (!(await chrome.tabs.get(tab.id).catch(() => null))) return; // closed meanwhile: onRemoved ends the run
     await chrome.tabs.update(tab.id, { url: searchForParty(run.searchUrl, indices.length) });
   }
 

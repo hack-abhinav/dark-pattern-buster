@@ -176,6 +176,21 @@
     .wording-review select { margin-top: 4px; }
   `;
 
+  // Is this tab Incognito? Content scripts get no chrome.extension in Manifest V3, so ask the background
+  // (it sees sender.tab.incognito) once per page. Until it answers, Incognito-only choices stay hidden.
+  let incognito = null;
+  let askedIncognito = false;
+  function inIncognito() {
+    if (!askedIncognito && P.isExtension) {
+      askedIncognito = true;
+      P.send({ type: 'tab:incognito' }).then((res) => {
+        incognito = typeof res?.incognito === 'boolean' ? res.incognito : null;
+        if (incognito === false) O.render();
+      });
+    }
+    return incognito;
+  }
+
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = (n) => (n == null ? '—' : U.rupee(n));
 
@@ -711,7 +726,7 @@
           : 'Take only this flight up to the payment page in a background tab and read the final price. Never pays.';
       }
 
-      const canCompare = item.flight?.groupKey && location.hostname === 'flight.yatra.com' && !chrome.extension.inIncognitoContext;
+      const canCompare = item.flight?.groupKey && location.hostname === 'flight.yatra.com' && inIncognito() === false;
       if (canCompare && !spot.group) {
         spot.group = document.createElement('button');
         spot.group.className = 'fbtn';

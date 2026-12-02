@@ -14,13 +14,15 @@ const profile = {
   travellers: [{ firstName: 'First' }, { firstName: 'Second' }]
 };
 
-function setup({ allowIncognito = true } = {}) {
+function setup({ allowIncognito = true, searchUrl = search } = {}) {
   const session = {};
   const removed = [];
   const createdTab = [];
   const createdWindow = [];
   const profileChanged = [];
-  const tabs = new Map([[1, { id: 1, windowId: 1, incognito: false, url: search }]]);
+  const updated = [];
+  const visits = [];
+  const tabs = new Map([[1, { id: 1, windowId: 1, incognito: false, url: searchUrl }]]);
   const windows = new Map([[1, { id: 1, incognito: false }]]);
   const transcript = [];
   let nextId = 2;
@@ -70,15 +72,24 @@ function setup({ allowIncognito = true } = {}) {
     tabs: {
       create: createTab,
       get: async (id) => tabs.get(id),
-      update: async (id, fields) => Object.assign(tabs.get(id), fields),
+      update: async (id, fields) => {
+        const tab = Object.assign(tabs.get(id), fields);
+        if (fields.url && tab.incognito) visits.push(new URL(fields.url).hostname);
+        if (fields.url) setTimeout(() => updated.forEach((fn) => fn(id, { status: 'complete' }, tab)), 0);
+        return tab;
+      },
       remove: removeTab,
       sendMessage: async () => ({ ok: true }),
       onCreated: { addListener: (fn) => createdTab.push(fn) },
-      onRemoved: { addListener: (fn) => removed.push(fn) }
+      onRemoved: { addListener: (fn) => removed.push(fn) },
+      onUpdated: {
+        addListener: (fn) => updated.push(fn),
+        removeListener: (fn) => updated.splice(updated.indexOf(fn), 1)
+      }
     }
   };
   const self = {};
-  vm.runInNewContext(logic, { self, chrome, URL });
+  vm.runInNewContext(logic, { self, chrome, URL, setTimeout, clearTimeout });
   const message = (type, tab, args) => self.dpbGroupQuotes.handle({ type, ...args }, { frameId: 0, url: tab.url, tab });
   const panel = () => [...tabs.values()].find((tab) => tab.url === page);
   const quoteTab = () => [...tabs.values()].find((tab) => tab.incognito);
@@ -95,7 +106,7 @@ function setup({ allowIncognito = true } = {}) {
     unrelated: () => newWindow('about:blank'),
     addQuoteTab: () => createTab({ windowId: quoteTab().windowId, url: 'about:blank' }),
     revoke: () => profileChanged.forEach((fn) => fn({ 'dpb:traveller': { oldValue: profile } }, 'local')),
-    removeTab, quoteTab, transcript, session
+    removeTab, quoteTab, transcript, session, visits
   };
 }
 
@@ -117,6 +128,28 @@ test('quotes together and each solo in a fresh Incognito session', async () => {
   assert.deepEqual(Array.from(state.results, (q) => q.total), [20000, 9800, 9850]);
   assert.deepEqual(run.transcript, ['opened:3', 'closed:3', 'opened:5', 'closed:5', 'opened:7', 'closed:7']);
   assert.doesNotMatch(JSON.stringify(run.session), /First|Second|example\.invalid|travellers|profileVersion/);
+});
+
+test("rewrites Yatra's own ADT count for the together and solo searches", async () => {
+  const run = setup({ searchUrl: 'https://flight.yatra.com/air-search-ui/dom2/trigger?origin=BLR&ADT=1&CHD=0&INF=0' });
+  await run.open();
+  await run.start();
+  for (const [index, total] of [20000, 9800, 9850].entries()) {
+    const url = new URL(run.quoteTab().url);
+    assert.equal(url.searchParams.get('ADT'), index === 0 ? '2' : '1');
+    assert.equal(url.searchParams.get('CHD'), '0');
+    assert.equal(url.searchParams.get('adults'), null);
+    await run.complete(index === 0 ? 2 : 1, total);
+  }
+  assert.equal((await run.status()).phase, 'done');
+});
+
+test('each fresh quote session opens the Yatra home page before the search', async () => {
+  const run = setup();
+  await run.open();
+  await run.start();
+  for (const [index, total] of [20000, 9800, 9850].entries()) await run.complete(index === 0 ? 2 : 1, total);
+  assert.deepEqual(run.visits, ['www.yatra.com', 'flight.yatra.com', 'www.yatra.com', 'flight.yatra.com', 'www.yatra.com', 'flight.yatra.com']);
 });
 
 test('requires Incognito access, an empty Incognito session and valid current consent', async () => {

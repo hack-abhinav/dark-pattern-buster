@@ -98,7 +98,7 @@ chrome.stdio[4].on('data', (chunk) => {
         return;
       }
       const host = url.hostname;
-      const doc = resourceType === 'Document' && (host === 'flight.yatra.com' || host === 'secure.yatra.com');
+      const doc = resourceType === 'Document' && (host === 'www.yatra.com' || host === 'flight.yatra.com' || host === 'secure.yatra.com');
       send('Fetch.fulfillRequest', { requestId, responseCode: doc ? 200 : 404, body: Buffer.from(doc ? html : '').toString('base64'),
         responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }] }, event.sessionId).catch(() => {});
     } else if (event.method === 'Runtime.executionContextCreated') {
@@ -206,7 +206,9 @@ try {
   const groupTab = await send('Target.createTarget', { url: 'about:blank' });
   const groupPage = () => sessions.get(groupTab.targetId)?.sessionId;
   const groupSession = await until(groupPage, 'group search tab');
-  const searchNav = await send('Page.navigate', { url: 'https://flight.yatra.com/air-search-ui/dom2/trigger?v=group&adults=1' }, groupSession);
+  await send('Page.navigate', { url: 'https://www.yatra.com/?returning=1' }, groupSession);
+  await delay(800);
+  const searchNav = await send('Page.navigate', { url: 'https://flight.yatra.com/air-search-ui/dom2/trigger?v=group&ADT=1' }, groupSession);
   assert.ok(!searchNav.errorText, searchNav.errorText);
   if (process.env.TRACE) console.error('Loaded the group search fixture');
   const groupAgent = (expression) => evaluate(groupPage(), expression, contexts.get(groupPage()));

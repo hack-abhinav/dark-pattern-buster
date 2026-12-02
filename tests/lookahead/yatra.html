@@ -13,11 +13,16 @@
   //   real      data-sentry-ui-action ids, placeholders and dialogs, as on the live site
   //   labels    none of those: only the visible labels from the guest walkthrough
   //   mismatch  like real, but the gateway's Booking Summary names another flight
-  //   group     the group comparison through the same checkout with a variable passenger count
+  //   group     the group comparison through the same checkout with a variable passenger count. Like the live
+  //             site, the search URL says ADT=n and a fresh session first gets the quickstart guide, which
+  //             swallows clicks on the results until it is skipped. A visitor who did not open the home page
+  //             first gets the "could not find the resource" page, as on the live site.
   const v = new URLSearchParams(location.search).get('v') || 'real';
   const real = v !== 'labels';
   const group = v === 'group';
-  const adults = Number(new URLSearchParams(location.search).get('adults')) || 1;
+  const query = new URLSearchParams(location.search);
+  const adults = Number(query.get('ADT') || query.get('adults')) || 1;
+  let guideOpen = false;
   const departDate = '2027-01-05';
   const groupParams = group ? '&adults=' + adults : '';
   const travellers = group ? ' · ' + departDate + ' · ' + adults + ' Adults' : '';
@@ -39,18 +44,86 @@
     /@/.test(main.querySelector('[type=email]').value) && /^\d{10}$/.test(main.querySelector('[type=tel]').value) &&
     (real ? main.querySelectorAll('[aria-checked=true]').length === adults : !!main.querySelector(':checked'));
 
+  function groupContinue() {
+    const untitled = [...main.querySelectorAll('select[required]')].filter((s) => !s.value);
+    main.querySelectorAll('.err').forEach((e) => e.remove());
+    if (untitled.length) {
+      untitled.forEach((s) => s.insertAdjacentHTML('afterend', '<span class="err">Please select title</span>'));
+      return;
+    }
+    if (filled()) show('names');
+  }
   function results() {
+    if (group && !document.cookie.includes('yatra-visit=1')) {
+      // Like the live site: a deep link from a visitor with no Yatra cookies gets the "can't find" page.
+      main.innerHTML = '<h1>Uhmm.. can\'t find..</h1><h2>Hi! Welcome to Yatra!</h2>' +
+        '<p>Sorry, we could not find the resource you are looking for.</p>';
+      return;
+    }
     if (group) {
       if (document.cookie.includes('quote-session=started')) throw new Error('An earlier quote left a session cookie');
       document.cookie = 'quote-session=started; Secure; Path=/';
+      guideOpen = true;
     }
+    // Group mode: the shopper's own tab (a returning visitor) gets the older results page, every flight at once
+    // and "1-Stop"; a fresh quote session gets the newer one, which renders our flight only after scrolling
+    // past others and writes "1 stop".
+    const fresh = group && !document.cookie.includes('returning=1');
+    const card = (no, dep, arr, stops, price, fares) => '<div class="card" style="min-height:260px"><img alt="IndiGo logo">' +
+      '<span>IndiGo</span> <span>' + no + '</span> <span>' + dep + '</span> → <span>' + arr + '</span> <span>' + stops + '</span>' +
+      '<div class="price">₹' + price + '</div>' + button('View Fares', fares) + '</div>';
+    const ours = card('6E-2150', '17:10', '00:05 +1', group && !fresh ? '1-Stop' : '1 stop', '9,668', 'fares()');
+    const others = fresh ? ['06:00', '07:30', '09:15', '11:40', '13:05', '15:20'].map((dep, i) =>
+      card('6E-' + (1001 + i), dep, '08:' + (10 + i), 'Non Stop', '7,' + (100 + i), "throw new Error('Opened the wrong flight')")).join('') : '';
     main.innerHTML = '<h1>Flights from New Delhi to Mumbai</h1>' +
       (group ? '<label>Departure<input type="date" value="' + departDate + '"></label><button>' + adults + ' Adults</button>' : '') +
-      '<div class="card"><img alt="IndiGo logo">' +
-      '<span>IndiGo</span> <span>6E-2150</span> <span>17:10</span> → <span>00:05 +1</span> <span>1 stop</span>' +
-      '<div class="price">₹9,668</div>' + button('View Fares', 'fares()') + '</div>';
+      others + (fresh ? '' : ours);
+    if (fresh) {
+      const more = () => {
+        // Like an infinite list: more flights load once you scroll near the bottom.
+        if (window.scrollY < 50 || window.innerHeight + window.scrollY < document.documentElement.scrollHeight - 300 || document.body.dataset.more) return;
+        document.body.dataset.more = '1';
+        main.insertAdjacentHTML('beforeend', ours);
+      };
+      window.addEventListener('scroll', more);
+    }
+    if (guideOpen) {
+      // Same shape as the live guide: a plain full-page fixed div, no dialog role, "WHAT'S NEW", Skip and Next.
+      main.insertAdjacentHTML('beforeend', '<div class="fixed inset-0 z-[200]" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:200">' +
+        '<div style="background:#fff;margin:20vh auto;width:320px;padding:16px"><span>WHAT\'S NEW</span>' +
+        '<h3>A quicker way to find your flight</h3>' +
+        '<p data-step>20-second tour of what moved. Skip anytime.</p>' +
+        button('Next', "this.parentElement.querySelector('[data-step]').textContent = '2 of 2 · Tap View Fares to see fare options.'") +
+        button('Skip', 'closeGuide()') + '</div></div>');
+    }
+  }
+  function closeGuide() {
+    guideOpen = false;
+    document.querySelector('.inset-0').remove();
+  }
+  // Group mode copies the live Fare Options dialog (Dec 2026): each option is one button holding a whole column,
+  // badge, struck-out price, price, name, then rules with their own amounts. Here the pre-selected option is
+  // NOT the cheapest, so the comparison has to switch to Spice Saver itself; Book Now on any other fare fails.
+  const column = (name, was, now, pressed, badge) => '<button aria-pressed="' + pressed + '" onclick="pick(this)">' +
+    (badge ? '<div><svg width="8" height="8"></svg><span>YATRA SPECIAL</span></div>' : '') +
+    '<s>₹' + was + '</s><b>₹' + now + '</b><span>' + name + '</span>' +
+    '<div><span>0h - 3h: Non Refundable</span><span>3h - 4d: INR 4,899</span></div><div><span>15 Kgs</span></div></button>';
+  function pick(btn) {
+    document.querySelectorAll('.fare-modal-in [aria-pressed]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+  }
+  function bookNow() {
+    const chosen = document.querySelector('.fare-modal-in [aria-pressed="true"]').innerText;
+    if (!/Spice Saver/.test(chosen)) throw new Error('Booked a fare that is not the cheapest: ' + chosen.slice(0, 40));
+    window.open(checkout);
   }
   function fares() {
+    if (guideOpen) return; // the live guide swallows clicks on the results
+    if (group) {
+      main.insertAdjacentHTML('beforeend', '<div class="fare-modal-in"><h2>Fare Options</h2>' +
+        column('Best Value', '11,700', '11,210', true, true) + column('Spice Saver', '10,901', '10,411', false) +
+        column('Spice Max', '12,658', '12,168', false) + button('Book Now', 'bookNow()') + '</div>');
+      return;
+    }
     main.insertAdjacentHTML('beforeend', '<div class="fare-modal-in"><h2>Fare Options</h2>' +
       '<button aria-pressed="true">Saver Fare ₹9,668</button>' + optIn('Flexi Plus ₹10,427') +
       button('Book Now', 'window.open(checkout)') + '</div>');
@@ -71,7 +144,10 @@
         ? '<button role="radio" aria-checked="false" onclick="this.setAttribute(\'aria-checked\',\'true\')">Male</button>' +
           '<button role="radio" aria-checked="false" onclick="this.setAttribute(\'aria-checked\',\'true\')">Female</button>'
         : '<label><input type="radio" name="gender">Male</label><label><input type="radio" name="gender">Female</label>';
-      const fields = '<label>First Name &amp; Middle Name *' + input('text', 'First Name') + '</label>' +
+      // Group mode copies the newer form: a Title per traveller, and Continue only shows errors until it is set.
+      const title = group ? '<label>Title *<select required><option value="">Select</option><option>Mr</option><option>Ms</option>' +
+        '<option>Mrs</option></select></label>' : '';
+      const fields = title + '<label>First Name &amp; Middle Name *' + input('text', 'First Name') + '</label>' +
         '<label>Last Name' + input('text', 'Last Name') + '</label><div><b>Gender *</b>' + gender + '</div>' +
         (group ? '<label>Date of birth<input type="date"></label>' : '');
       const passengers = group ? Array.from({ length: adults }, (_, i) =>
@@ -79,7 +155,7 @@
       html = '<section><h2>Contact Details</h2><label>Email Address *' + input('email', 'Email Address') + '</label>' +
         '<label>Phone Number *' + input('tel', 'Phone Number') + '</label><h2>Traveller Details</h2>' +
         passengers +
-        button('Continue', "if (filled()) show('names')", 'checkout.components.PassengerDetails.PassengerDetails.b6') +
+        button('Continue', group ? 'groupContinue()' : "if (filled()) show('names')", 'checkout.components.PassengerDetails.PassengerDetails.b6') +
         '</section>' + summary();
     } else if (stage === 'names') {
       const names = '<h2>Review Your Traveller Names</h2><p>Check the spelling</p>' + go('Confirm', group ? 'extras' : 'seat1');
@@ -120,16 +196,27 @@
       row('(-)Promocode Discount', loaded ? 459 : null) + row('Convenience Fee', loaded ? fee : null) +
       // A reward, not a charge: "Earn ₹250 eCash", its words on either side of the amount (as on Yatra).
       (loaded ? '<div><span>Earn</span> <b>₹250</b> <span>eCash</span></div>' : '') +
-      row('You Pay', loaded ? (group ? 10000 * adults + (adults === 1 ? 155 : 0) : 9669 + n - 459 + fee) : null);
+      // Group mode: extra words on the You Pay row, as a live gateway may show.
+      (group && loaded ? '<div><span>You Pay</span> <b>₹' + (10000 * adults + (adults === 1 ? 155 : 0)).toLocaleString('en-IN') +
+        '</b> <small>incl. taxes</small></div>'
+        : row('You Pay', loaded ? (group ? 10000 * adults + (adults === 1 ? 155 : 0) : 9669 + n - 459 + fee) : null));
     main.innerHTML = '<h1>Payment Method</h1><div role="tablist"><span role="tab">UPI</span><span role="tab">Credit Card</span></div>' +
       optIn('VIEW QR') + optIn('Pay Now') +
       '<section><h2>Bank offers</h2>' + row('You Pay', 9999) + '<p>with FlyBank cards</p></section>' +
       '<aside id="details">' + details(false) + '</aside>' +
-      '<section><h2>Booking Summary</h2><p>' + (v === 'mismatch' ? '6E-9999' : '6E-2150/6360') + ' · 17:10' + travellers + '</p></section>';
+      // Group mode puts the terminal and time first ("T3 17:10"), which must not be read as flight "T317".
+      // Group mode copies the newer payment page: no "Booking Summary" heading, just a block with the flight, the
+      // terminal and time first ("T3 17:10", which must not be read as flight "T317").
+      (group ? '<section><div><b>DEL T3 17:10</b> · IndiGo <span>6E-2150/6360</span> · 17:10' + travellers + '</div></section>'
+        : '<section><h2>Booking Summary</h2><p>' + (v === 'mismatch' ? '6E-9999' : '6E-2150/6360') + ' · 17:10' + travellers + '</p></section>');
     setTimeout(() => { document.getElementById('details').innerHTML = details(true); }, 1000);
   }
 
-  if (location.hostname === 'flight.yatra.com') results();
+  if (location.hostname === 'www.yatra.com') {
+    document.cookie = 'yatra-visit=1; Domain=yatra.com; Path=/; Secure';
+    if (query.get('returning')) document.cookie = 'returning=1; Domain=yatra.com; Path=/; Secure';
+    main.innerHTML = '<h1>Yatra home</h1>';
+  } else if (location.hostname === 'flight.yatra.com') results();
   else if (location.pathname.startsWith('/payswift')) gateway();
   else show('trip');
 </script></html>

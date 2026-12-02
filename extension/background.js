@@ -88,6 +88,8 @@ async function handle(msg, sender) {
       }
       return { ok: !!job };
     }
+    case 'tab:incognito':
+      return { incognito: !!(sender.tab && sender.tab.incognito) };
     case 'lookahead:alive':
       return { ok: !!(sender.tab && lookahead.jobs.has(sender.tab.id)) };
     case 'lookahead:same-tab': {
