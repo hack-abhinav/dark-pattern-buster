@@ -78,6 +78,16 @@
   const SEARCHES_KEY = 'flycheapo:searches';
   const BOOKING_KEY = 'flycheapo:booking';
   const PREVIEW_KEY = 'flycheapo:agentPreview';
+  const MONITOR_KEY = 'flycheapo:monitoredDemo';
+  const monitorParam = new URLSearchParams(location.search).get('monitor');
+  if (monitorParam === '1') sessionStorage.setItem(MONITOR_KEY, '1');
+  const monitorDemo = sessionStorage.getItem(MONITOR_KEY) === '1';
+
+  function reportAction(action) {
+    if (monitorDemo) {
+      fetch('../demo-activity/' + action, { method: 'POST', keepalive: true }).catch(() => {});
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Helpers
@@ -496,10 +506,14 @@
         card.hidden = on.length > 0 && !on.some(([a, z]) => h >= a && h < z);
       });
     };
-    $$('[data-filter]').forEach((x) => x.addEventListener('change', applyFilters));
+    $$('[data-filter]').forEach((x) => x.addEventListener('change', () => {
+      applyFilters();
+      reportAction('filter-flights');
+    }));
     $('[data-clear]').addEventListener('click', () => {
       $$('[data-filter]').forEach((x) => { x.checked = false; });
       applyFilters();
+      reportAction('filter-flights');
     });
     $$('[data-sort]').forEach((btn) => btn.addEventListener('click', () => {
       $$('[data-sort]').forEach((b) => b.classList.toggle('on', b === btn));
@@ -509,6 +523,7 @@
         return key === 'dep' ? f.dep : f[key];
       };
       $$('.flight-card', list).sort((a, b) => (val(a) > val(b) ? 1 : -1)).forEach((card) => list.appendChild(card));
+      reportAction('sort-flights');
     }));
   }
 
@@ -562,6 +577,7 @@
       b.seat = input.value;
       saveBooking(b);
       $('.summary').innerHTML = summaryHTML(b, 'seat');
+      reportAction('change-seat');
     }));
     $('[data-next]').addEventListener('click', () => { location.href = 'addons.html'; });
   }
@@ -614,12 +630,14 @@
       $(`input[name="${a.id}"]`).addEventListener('change', (e) => {
         b.addons[a.id] = e.target.checked;
         refresh();
+        reportAction('change-addons');
       });
     });
     $('[data-decline]').addEventListener('click', () => {
       $('input[name="insurance"]').checked = false;
       b.addons.insurance = false;
       refresh();
+      reportAction('decline-insurance');
     });
     $('[data-next]').addEventListener('click', () => { location.href = 'passenger.html'; });
     $('[data-skip]').addEventListener('click', (e) => {
@@ -789,19 +807,23 @@
     $('#flybank').addEventListener('change', (e) => {
       b.flyBank = e.target.checked;
       refresh();
+      reportAction('change-bank-offer');
     });
     $('[data-seat]').addEventListener('change', (e) => {
       b.seat = e.target.value || null;
       refresh();
+      reportAction('change-seat');
     });
     $$('[data-remove]').forEach((btn) => btn.addEventListener('click', () => {
       const id = btn.dataset.remove;
       b.addons[id] = !b.addons[id];
       refresh();
+      reportAction('change-addons');
     }));
     $('[data-offers]').addEventListener('change', (e) => {
       b.offersChecked = e.target.checked;
       saveBooking(b);
+      reportAction('change-marketing');
     });
     $('[data-pay]').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -852,6 +874,7 @@
     setTimeout(() => {
       if (document.documentElement.hasAttribute('data-dpb')) return;
       window.DPB_PREVIEW = true;
+      if (monitorDemo) window.DPB_PREVIEW_BACKEND = new URL('../', location.href).href;
       ['core', 'snapshot', 'ledger', 'rules', 'ai', 'fixer', 'overlay', 'main'].forEach((name) => {
         const s = document.createElement('script');
         s.src = `../extension/agent/${name}.js`;

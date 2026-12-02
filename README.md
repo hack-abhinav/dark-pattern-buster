@@ -141,7 +141,23 @@ With `ANTHROPIC_API_KEY` set it asks Claude through the Claude API (each check i
 
 **No extension?** Open <http://localhost:8080/demo-site/?agent=preview> to run the same agent inside the demo page, or use the hosted copy: <https://hack-abhinav.github.io/dark-pattern-buster/demo-site/?mode=traps&agent=preview>. The hosted copy calls the backend at `http://localhost:8000`, so run the backend on the same laptop (Chrome may ask once to allow local network access); without it, the two AI-checked traps show as "couldn't check".
 
-**Tests:** `cd backend && .venv/bin/python -m pytest` (38 tests).
+### Brownie Challenge 3 · Live observability
+
+Start the FastAPI backend from `backend/` with `python -m uvicorn app.main:app --port 8000`. Open [the dashboard](http://localhost:8000/observability) and select **Open FlyCheapo**. This opens the monitored checkout with the in-page agent in a second tab. The backend serves both tabs. The demo works with the local AI fallback and needs no extension or API keys.
+
+1. Choose a flight.
+2. Change the selected seat.
+3. Continue to add-ons.
+4. Change an add-on or decline insurance.
+5. Continue to passenger details.
+
+The recent activity table shows a corresponding request within about two seconds while the dashboard is visible. You can continue to review payment and complete the fictional booking. To see an error, open [this invalid site-profile request](http://localhost:8000/site-info?site=invalid%2Fdomain). The existing API rejects it with HTTP 400, which appears in the table and the failed-request count.
+
+Requests per minute counts arrivals over the last 60 seconds. The error rate and latency use completed responses from that window. Responses with HTTP 4xx or 5xx count as failures. P95 uses the nearest rank. Active devices are estimated from distinct browser cookies or, for other API clients, a process-keyed hash of the peer address and user agent observed in the last five minutes. The dashboard shows route templates and fixed action labels. It keeps no request bodies or query strings. Dashboard polling, API documentation, CORS preflights and demo assets are excluded from traffic.
+
+Run the evaluation with a single Uvicorn worker from the full checkout. Metrics are held in memory for 15 minutes and reset when the worker restarts.
+
+**Tests:** `cd backend && .venv/bin/python -m pytest`.
 
 **Twin shopper + delays, end to end** (real Chrome with the extension, FlyCheapo on port 8080, backend on port 8000): `backend/.venv/bin/python tests/twins/flycheapo_e2e.py` and `... --honest`. The twins use Google Chrome (`CHROME_BIN` to change it), headless; set `DPB_TWIN_HEADLESS=0` if your Chrome quits headless runs. For per-flight delays on real airlines, create a free OpenSky account and set `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` before starting the backend; OpenSky's data is for non-commercial use.
 

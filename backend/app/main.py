@@ -49,7 +49,7 @@ from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import analysis, delays, store, twins, voice
+from . import analysis, delays, observability, store, twins, voice
 
 app = FastAPI(title="Dark Pattern Buster API", version="0.1.0")
 
@@ -63,6 +63,9 @@ async def allow_private_network(request: Request, call_next):
     response = await call_next(request)
     response.headers["Access-Control-Allow-Private-Network"] = "true"
     return response
+
+
+observability.install_observability(app)
 
 
 SITE_RE = re.compile(r"^[a-z0-9.-]+(:\d+)?$", re.I)
@@ -336,3 +339,6 @@ def evidence_file(session: str, name: str):
     if not path.is_file():
         raise HTTPException(404)
     return FileResponse(path, media_type="image/png")
+
+
+observability.mount_monitored_demo(app)
