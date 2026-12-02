@@ -322,6 +322,7 @@
   P.settings = async function () {
     const saved = (await P.get('local', 'settings')) || {};
     if (!isExtension) {
+      if (window.DPB_PREVIEW_BACKEND) return { backendUrl: window.DPB_PREVIEW_BACKEND, lang: saved.lang || 'en' };
       const param = new URLSearchParams(location.search).get('backend');
       if (param) {
         saved.backendUrl = param;

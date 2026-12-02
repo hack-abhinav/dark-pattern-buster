@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Observability · Dark Pattern Buster</title>
+  <link rel="stylesheet" href="observability/assets/dashboard.css">
+  <script defer src="observability/assets/dashboard.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div>
+        <p class="product">Dark Pattern Buster</p>
+        <h1>Observability</h1>
+      </div>
+      <a class="launch" href="demo-site/?monitor=1&amp;agent=preview" target="_blank" rel="noopener">
+        Open FlyCheapo <span aria-hidden="true">↗</span>
+      </a>
+    </header>
+    <div class="connection">
+      <span id="connection" class="connection-status" role="status">Connecting</span>
+      <span id="updated">Waiting for metrics</span>
+    </div>
+
+    <dl class="metrics">
+      <div class="metric">
+        <dt>Requests / min</dt>
+        <dd class="value" id="requests">—</dd>
+        <dd class="detail">Received in the last 60 sec</dd>
+      </div>
+      <div class="metric">
+        <dt>Failed requests</dt>
+        <dd class="value" id="failed">—</dd>
+        <dd class="detail" id="errors">HTTP 4xx and 5xx · Last 60 sec</dd>
+      </div>
+      <div class="metric">
+        <dt>Average latency</dt>
+        <dd class="value" id="average">—</dd>
+        <dd class="detail">HTTP response time · Last 60 sec</dd>
+      </div>
+      <div class="metric">
+        <dt>P95 latency</dt>
+        <dd class="value" id="p95">—</dd>
+        <dd class="detail">95th percentile · Last 60 sec</dd>
+      </div>
+      <div class="metric">
+        <dt>Active devices</dt>
+        <dd class="value" id="devices">—</dd>
+        <dd class="detail">Estimated distinct clients · Last 5 min</dd>
+      </div>
+    </dl>
+
+    <section class="panel traffic" aria-labelledby="traffic-title">
+      <div class="panel-heading">
+        <h2 id="traffic-title">Request traffic</h2>
+        <p>Last 15 min · 1 min per bar</p>
+      </div>
+      <div class="chart" id="traffic-chart" role="img" aria-label="Waiting for traffic data">
+        <div class="chart-scale" aria-hidden="true">
+          <span id="chart-max">—</span>
+          <span id="chart-mid">—</span>
+          <span>0</span>
+        </div>
+        <div class="chart-bars" id="traffic-bars" aria-hidden="true"></div>
+        <div class="chart-time" aria-hidden="true"><span>15 min ago</span><span>Now</span></div>
+      </div>
+    </section>
+
+    <section class="panel activity" aria-labelledby="activity-title">
+      <div class="panel-heading">
+        <h2 id="activity-title">Recent activity</h2>
+        <p>Latest 30 application requests</p>
+      </div>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Recent request details">
+        <table>
+          <thead><tr>
+            <th scope="col">Time</th>
+            <th scope="col">Action</th>
+            <th scope="col">Request</th>
+            <th scope="col">HTTP</th>
+            <th scope="col">Latency</th>
+          </tr></thead>
+          <tbody id="activity">
+            <tr><td class="empty" colspan="5">Waiting for application activity.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
